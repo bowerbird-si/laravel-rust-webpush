@@ -5,6 +5,7 @@ use serde::{Serialize, Serializer, ser::SerializeStruct};
 use crate::{HttpResponse, MAX_RESPONSE_BYTES, TransportError, WebPushError};
 
 /// A safe delivery outcome, like PHP's MessageSentReport.
+#[derive(Clone)]
 pub struct MessageSentReport {
     endpoint: String,
     status_code: Option<u16>,

@@ -192,7 +192,7 @@ macro_rules! option_methods {
 }
 
 /// PHP's NotificationChannels WebPushMessage builder.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub struct WebPushMessage {
     fields: Map<String, Value>,
     options: SendOptions,
@@ -229,7 +229,7 @@ impl WebPushMessage {
 }
 
 /// PHP's NotificationChannels DeclarativeWebPushMessage builder.
-#[derive(Clone)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct DeclarativeWebPushMessage {
     fields: Map<String, Value>,
     options: SendOptions,
@@ -316,7 +316,7 @@ impl DeclarativeWebPushMessage {
 }
 
 /// A notification payload built by either PHP message builder.
-#[derive(Clone)]
+#[derive(Clone, Deserialize, Serialize)]
 #[non_exhaustive]
 pub enum MessagePayload {
     /// A PHP WebPushMessage.
@@ -339,6 +339,15 @@ impl MessagePayload {
         match self {
             Self::Standard(message) => message.to_json(),
             Self::Declarative(message) => message.to_json(),
+        }
+    }
+}
+
+impl std::fmt::Debug for MessagePayload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Standard(_) => f.write_str("MessagePayload::Standard([REDACTED])"),
+            Self::Declarative(_) => f.write_str("MessagePayload::Declarative([REDACTED])"),
         }
     }
 }

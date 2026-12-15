@@ -5,7 +5,7 @@ documentation = "https://docs.rs/laravel-rust-webpush"
 readme = "README.md"
 keywords = ["laravel", "webpush", "vapid", "push", "notifications"]
 categories = ["web-programming"]
-include = ["src/**", "examples/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+include = ["src/**", "database/**", "examples/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,7 +14,28 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = ["postgres"]
+postgres = ["laravel-rust/database", "laravel-rust/database-postgres"]
+mysql = ["laravel-rust/database", "laravel-rust/database-mysql"]
+sqlite = ["laravel-rust/database", "laravel-rust/database-sqlite"]
+
 [dependencies]
+dotenvy = "0.15"
+laravel-rust = { workspace = true }
+laravel-rust-webpush-core = { path = "../laravel-rust-webpush-core", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+zeroize = { version = "1", features = ["derive"] }
+tempfile = "3"
+
+[dev-dependencies]
+laravel-rust = { workspace = true, features = ["database", "database-sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util"] }
 
 [lints]
 workspace = true
