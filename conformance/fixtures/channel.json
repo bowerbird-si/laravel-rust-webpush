@@ -1,0 +1,100 @@
+{
+    "cases": [
+        {
+            "id": "config-webpush-defaults",
+            "kind": "config_defaults",
+            "expected": {
+                "vapid": {
+                    "subject": null,
+                    "public_key": null,
+                    "private_key": null,
+                    "pem_file": null
+                },
+                "table_name": "push_subscriptions",
+                "database_connection": "mysql",
+                "client_options": [],
+                "automatic_padding": true,
+                "endpoint_max_length": 1024
+            }
+        },
+        {
+            "id": "storage-subscription-lifecycle",
+            "kind": "subscription_storage",
+            "expected": {
+                "created_encoding": "aes128gcm",
+                "owns_true": true,
+                "owns_false": false,
+                "updated_same_id": true,
+                "updated_encoding": "aesgcm",
+                "count_after_update": 1,
+                "user_a_count_after_transfer": 0,
+                "user_b_count_after_transfer": 1,
+                "transferred_owner_id": 2,
+                "user_b_id": 2,
+                "user_b_count_after_delete": 0
+            }
+        },
+        {
+            "id": "channel-send-no-subscriptions",
+            "kind": "channel_send",
+            "expected": {
+                "report_count": 0,
+                "http_requests": 0,
+                "events": []
+            }
+        },
+        {
+            "id": "channel-send-mixed-outcomes-and-expiry",
+            "kind": "channel_send",
+            "expected": {
+                "report_count": 4,
+                "null_encoding_defaulted_to": "aes128gcm",
+                "events": [
+                    {
+                        "event": "NotificationSent",
+                        "endpoint": "https://push.example.com/sub/ok",
+                        "status": 201
+                    },
+                    {
+                        "event": "NotificationFailed",
+                        "endpoint": "https://push.example.com/sub/not-found",
+                        "status": 404,
+                        "expired": true
+                    },
+                    {
+                        "event": "NotificationFailed",
+                        "endpoint": "https://push.example.com/sub/gone",
+                        "status": 410,
+                        "expired": true
+                    },
+                    {
+                        "event": "NotificationFailed",
+                        "endpoint": "https://push.example.com/sub/server-err",
+                        "status": 500,
+                        "expired": false
+                    }
+                ],
+                "remaining_endpoints": [
+                    "https://push.example.com/sub/ok",
+                    "https://push.example.com/sub/server-err"
+                ]
+            }
+        },
+        {
+            "id": "channel-send-declarative",
+            "kind": "channel_send",
+            "expected": {
+                "report_count": 1,
+                "content_type": "application/json",
+                "content_encoding": "aes128gcm",
+                "events": [
+                    {
+                        "event": "NotificationSent",
+                        "endpoint": "https://push.example.com/sub/decl",
+                        "status": 201
+                    }
+                ]
+            }
+        }
+    ]
+}

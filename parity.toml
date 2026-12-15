@@ -5,37 +5,256 @@ schema = 1
 [upstream]
 package = "laravel-notification-channels/webpush"
 version = "13.0.1"
-commit = "53d950ca03b16bb49c45e3332c07a87c7d06a3b1"     # the full commit SHA of that release
+commit = "53d950ca03b16bb49c45e3332c07a87c7d06a3b1"
 license = "MIT"
 url = "https://github.com/laravel-notification-channels/webpush"
 
 [environment]
 # The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
-image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65fbb475cc0d2f75240e49a20584712bbe155b033814"
-php = "8.4"
+image = "dunglas/frankenphp:1.13.1-php8.5-bookworm@sha256:0e36938ef0ec00d872c1cbadecf3fdcea15e445b9d86e0f2fc8ab07ed17686de"
+php = "8.5"
 
 [environment.packages]
+"guzzlehttp/guzzle" = "7.18.0"
+"guzzlehttp/psr7" = "2.13.7"
+"illuminate/config" = "v13.46.0"
+"illuminate/console" = "v13.46.0"
+"illuminate/container" = "v13.46.0"
+"illuminate/database" = "v13.46.0"
+"illuminate/events" = "v13.46.0"
+"illuminate/notifications" = "v13.46.0"
+"illuminate/support" = "v13.46.0"
 "laravel-notification-channels/webpush" = "13.0.1"
+"minishlink/web-push" = "v11.0.1"
+"web-token/jwt-library" = "4.3.1"
 
 [regenerate]
-setup = "install-php-extensions @composer >/dev/null"
+setup = "install-php-extensions pdo_sqlite @composer >/dev/null"
 command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 0
+count = 77
 source = "self"
 
 [parity]
 level = "partial"
 verified = 2026-12-15
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ---------------------------------------------------------------------------
+# Payload encryption and padding (minishlink/web-push, RFC 8291 + legacy aesgcm)
+# ---------------------------------------------------------------------------
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of laravel-notification-channels/webpush"
+id = "encryption.pad_aes128gcm"
+upstream = "Minishlink\\WebPush\\Encryption::padPayload() for ContentEncoding::aes128gcm (RFC 8291)"
 status = "planned"
 core = true
+
+[[ability]]
+id = "encryption.pad_aesgcm"
+upstream = "Minishlink\\WebPush\\Encryption::padPayload() for ContentEncoding::aesgcm (legacy draft-03)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encryption.max_payload_length"
+upstream = "Encryption::MAX_PAYLOAD_LENGTH (4078) and MAX_COMPATIBILITY_PAYLOAD_LENGTH (2820) limits"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encryption.aes128gcm"
+upstream = "Minishlink\\WebPush\\Encryption::encrypt() / deterministicEncrypt() for aes128gcm (RFC 8291 ECDH P-256 + HKDF-SHA256 + AES-128-GCM)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encryption.aesgcm"
+upstream = "Minishlink\\WebPush\\Encryption::encrypt() / deterministicEncrypt() for legacy aesgcm"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encryption.content_coding_header"
+upstream = "Minishlink\\WebPush\\Encryption::getContentCodingHeader() (RFC 8291 86-byte header for aes128gcm; empty for aesgcm)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encryption.public_key_serialization"
+upstream = "Minishlink\\WebPush\\Utils::serializePublicKey() / unserializePublicKey() for uncompressed P-256 SEC1 keys"
+status = "planned"
+core = false
+
+# ---------------------------------------------------------------------------
+# VAPID authentication (minishlink/web-push, RFC 8292)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "vapid.validate_keys"
+upstream = "Minishlink\\WebPush\\VAPID::validate() for subject, base64url/base64 public key (65 bytes) and private key (32 bytes)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "vapid.validate_pem"
+upstream = "Minishlink\\WebPush\\VAPID::validate() with pem / pemFile EC P-256 private key input"
+status = "planned"
+core = false
+
+[[ability]]
+id = "vapid.headers_aes128gcm"
+upstream = "Minishlink\\WebPush\\VAPID::getVapidHeaders() for aes128gcm (Authorization: vapid t=<jwt>, k=<pub>; exp clamped <= 12h)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "vapid.headers_aesgcm"
+upstream = "Minishlink\\WebPush\\VAPID::getVapidHeaders() for aesgcm (Authorization: WebPush <jwt> + Crypto-Key: p256ecdsa=<pub>)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "vapid.create_keys"
+upstream = "Minishlink\\WebPush\\VAPID::createVapidKeys() generating uncompressed P-256 VAPID keypairs"
+status = "planned"
+core = true
+
+[[ability]]
+id = "vapid.header_reuse"
+upstream = "Minishlink\\WebPush\\WebPush::setReuseVAPIDHeaders() / getReuseVAPIDHeaders() caching per-origin VAPID headers during flush"
+status = "planned"
+core = false
+
+# ---------------------------------------------------------------------------
+# Subscription, request preparation, delivery and reports (minishlink/web-push, RFC 8030)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "subscription.create"
+upstream = "Minishlink\\WebPush\\Subscription::create() and constructor (nested keys.p256dh/auth, flat keys, contentEncoding defaults)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "delivery.request_headers"
+upstream = "Minishlink\\WebPush\\WebPush::prepare() setting TTL, Urgency, Topic, Content-Type, Content-Encoding, Content-Length, Authorization, Encryption and Crypto-Key"
+status = "planned"
+core = true
+
+[[ability]]
+id = "delivery.endpoint_validation"
+upstream = "Push endpoint URL validation and SSRF protection before HTTP delivery"
+status = "planned"
+core = true
+
+[[ability]]
+id = "delivery.queue_and_flush"
+upstream = "Minishlink\\WebPush\\WebPush::queueNotification(), countPendingNotifications(), sendOneNotification() and flush(?batchSize)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "delivery.flush_pooled"
+upstream = "Minishlink\\WebPush\\WebPush::flushPooled() for concurrent batched HTTP delivery"
+status = "planned"
+core = false
+
+[[ability]]
+id = "delivery.default_options"
+upstream = "Minishlink\\WebPush\\WebPush::setDefaultOptions(), getDefaultOptions(), setAutomaticPadding(), getAutomaticPadding() and isAutomaticPadding()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "report.status_and_expiry"
+upstream = "Minishlink\\WebPush\\MessageSentReport (isSuccess, isSubscriptionExpired on 404/410, reason, endpoint, response content, JSON serialization)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "utils.requirements"
+upstream = "Minishlink\\WebPush\\Utils::checkRequirement*() checking PHP runtime extensions"
+status = "planned"
+core = false
+
+# ---------------------------------------------------------------------------
+# Message builders (laravel-notification-channels/webpush)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "message.webpush_builder"
+upstream = "NotificationChannels\\WebPush\\WebPushMessage fluent setters, getOptions() and toArray() falsy filtering"
+status = "planned"
+core = true
+
+[[ability]]
+id = "message.declarative_builder"
+upstream = "NotificationChannels\\WebPush\\DeclarativeWebPushMessage (web_push: 8030, notification, mutable, application/json contentType)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "message.declarative_validation"
+upstream = "NotificationChannels\\WebPush\\DeclarativeWebPushMessage::toArray() throwing MessageValidationFailed on missing or blank title/navigate"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Laravel channel, storage, config, command and provider
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "config.vapid"
+upstream = "config('webpush.vapid.*') (VAPID_SUBJECT with APP_URL fallback, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_PEM_FILE)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "config.storage_and_client"
+upstream = "config('webpush.table_name', 'database_connection', 'automatic_padding', 'client_options', 'model')"
+status = "planned"
+core = true
+
+[[ability]]
+id = "channel.send"
+upstream = "NotificationChannels\\WebPush\\WebPushChannel::send() routing subscriptions, defaulting null content_encoding to aes128gcm, and flushing"
+status = "planned"
+core = true
+
+[[ability]]
+id = "channel.report_handler"
+upstream = "NotificationChannels\\WebPush\\ReportHandler::handleReport() dispatching NotificationSent/NotificationFailed and deleting expired (404/410) subscriptions"
+status = "planned"
+core = true
+
+[[ability]]
+id = "storage.subscriptions"
+upstream = "NotificationChannels\\WebPush\\PushSubscription and HasPushSubscriptions (pushSubscriptions, updatePushSubscription, ownsPushSubscription, deletePushSubscription, findByEndpoint)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "storage.migrations"
+upstream = "Bundled push_subscriptions migration (polymorphic subscribable, unique 1024-char ASCII endpoint, keys, content_encoding, timestamps)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "command.vapid_generate"
+upstream = "php artisan webpush:vapid (--show, --force) generating P-256 VAPID keys and writing .env"
+status = "planned"
+core = true
+
+[[ability]]
+id = "provider.register_and_boot"
+upstream = "NotificationChannels\\WebPush\\WebPushServiceProvider registering config, WebPush singleton, channel, migrations and command"
+status = "planned"
+core = true
+
+[[ability]]
+id = "provider.publish_assets"
+upstream = "NotificationChannels\\WebPush\\WebPushServiceProvider publishing config/webpush.php and migration stubs via vendor:publish"
+status = "planned"
+core = false

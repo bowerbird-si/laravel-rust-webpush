@@ -1,0 +1,245 @@
+{
+    "cases": [
+        {
+            "id": "vapid-validate-base64url",
+            "kind": "validate",
+            "input": {
+                "subject": "mailto:push@example.com",
+                "publicKey": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "privateKey": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ"
+            },
+            "expected": {
+                "ok": true,
+                "subject": "mailto:push@example.com",
+                "public_key_b64": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "private_key_b64": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ",
+                "public_key_len": 65,
+                "private_key_len": 32
+            }
+        },
+        {
+            "id": "vapid-validate-standard-base64",
+            "kind": "validate",
+            "input": {
+                "subject": "https://example.com",
+                "publicKey": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb++O/kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk=",
+                "privateKey": "+3CdhFOqjzixgAbUSa0Zv9zi+dwDVmWO7672aBxSFPQ="
+            },
+            "expected": {
+                "ok": true,
+                "subject": "https://example.com",
+                "public_key_b64": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "private_key_b64": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ",
+                "public_key_len": 65,
+                "private_key_len": 32
+            }
+        },
+        {
+            "id": "vapid-validate-pem",
+            "kind": "validate",
+            "input": {
+                "subject": "mailto:push@example.com",
+                "pem": "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIMn1j4mBPp+Ohy5x9CqmThdXySVNzGK3LdwBC7QEPqEcoAoGCCqGSM49\nAwEHoUQDQgAE/jP0qw3qcZFNtVgj9ztUlI9BMG2SBzLbuaWaUyhkgiAOWXp7e8Jg\nuhwieZhYCZLpOXMALzASooro8Gu7eOXsDw==\n-----END EC PRIVATE KEY-----\n"
+            },
+            "expected": {
+                "ok": true,
+                "subject": "mailto:push@example.com",
+                "public_key_b64": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
+                "private_key_b64": "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw",
+                "public_key_len": 65,
+                "private_key_len": 32
+            }
+        },
+        {
+            "id": "vapid-validate-missing-subject",
+            "kind": "validate",
+            "input": {
+                "publicKey": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "privateKey": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ"
+            },
+            "expected": {
+                "ok": false,
+                "php_error": "[VAPID] You must provide a subject that is either a mailto: or a URL."
+            }
+        },
+        {
+            "id": "vapid-validate-missing-public-key",
+            "kind": "validate",
+            "input": {
+                "subject": "mailto:push@example.com",
+                "privateKey": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ"
+            },
+            "expected": {
+                "ok": false,
+                "php_error": "[VAPID] You must provide a public key."
+            }
+        },
+        {
+            "id": "vapid-validate-bad-public-key-len",
+            "kind": "validate",
+            "input": {
+                "subject": "mailto:push@example.com",
+                "publicKey": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA",
+                "privateKey": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ"
+            },
+            "expected": {
+                "ok": false,
+                "php_error": "[VAPID] Public key should be 65 bytes long when decoded."
+            }
+        },
+        {
+            "id": "vapid-validate-missing-private-key",
+            "kind": "validate",
+            "input": {
+                "subject": "mailto:push@example.com",
+                "publicKey": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk"
+            },
+            "expected": {
+                "ok": false,
+                "php_error": "[VAPID] You must provide a private key."
+            }
+        },
+        {
+            "id": "vapid-validate-bad-private-key-len",
+            "kind": "validate",
+            "input": {
+                "subject": "mailto:push@example.com",
+                "publicKey": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "privateKey": "EREREREREREREREREREREREREREREREREREREREREQ"
+            },
+            "expected": {
+                "ok": false,
+                "php_error": "[VAPID] Private key should be 32 bytes long when decoded."
+            }
+        },
+        {
+            "id": "vapid-validate-invalid-pem",
+            "kind": "validate",
+            "input": {
+                "subject": "mailto:push@example.com",
+                "pem": "not-a-valid-pem"
+            },
+            "expected": {
+                "ok": false,
+                "php_error": "Unable to load the key"
+            }
+        },
+        {
+            "id": "vapid-headers-aes128gcm-mailto",
+            "kind": "headers",
+            "input": {
+                "audience": "https://push.example.net",
+                "subject": "mailto:push@example.com",
+                "public_key": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "private_key": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ",
+                "content_encoding": "aes128gcm",
+                "expiration": 1453523768
+            },
+            "expected": {
+                "scheme": "vapid",
+                "jwt_header_b64": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9",
+                "jwt_payload_b64": "eyJhdWQiOiJodHRwczovL3B1c2guZXhhbXBsZS5uZXQiLCJleHAiOjE0NTM1MjM3NjgsInN1YiI6Im1haWx0bzpwdXNoQGV4YW1wbGUuY29tIn0",
+                "jwt_header": {
+                    "typ": "JWT",
+                    "alg": "ES256"
+                },
+                "jwt_payload": {
+                    "aud": "https://push.example.net",
+                    "exp": 1453523768,
+                    "sub": "mailto:push@example.com"
+                },
+                "signature_raw_len": 64,
+                "k_param": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "crypto_key": null
+            }
+        },
+        {
+            "id": "vapid-headers-aes128gcm-https",
+            "kind": "headers",
+            "input": {
+                "audience": "https://push.example.com",
+                "subject": "https://app.example.com",
+                "public_key": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "private_key": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ",
+                "content_encoding": "aes128gcm",
+                "expiration": 1475452165
+            },
+            "expected": {
+                "scheme": "vapid",
+                "jwt_header_b64": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9",
+                "jwt_payload_b64": "eyJhdWQiOiJodHRwczovL3B1c2guZXhhbXBsZS5jb20iLCJleHAiOjE0NzU0NTIxNjUsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tIn0",
+                "jwt_header": {
+                    "typ": "JWT",
+                    "alg": "ES256"
+                },
+                "jwt_payload": {
+                    "aud": "https://push.example.com",
+                    "exp": 1475452165,
+                    "sub": "https://app.example.com"
+                },
+                "signature_raw_len": 64,
+                "k_param": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "crypto_key": null
+            }
+        },
+        {
+            "id": "vapid-headers-aesgcm-mailto",
+            "kind": "headers",
+            "input": {
+                "audience": "https://push.example.net",
+                "subject": "mailto:push@example.com",
+                "public_key": "BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk",
+                "private_key": "-3CdhFOqjzixgAbUSa0Zv9zi-dwDVmWO7672aBxSFPQ",
+                "content_encoding": "aesgcm",
+                "expiration": 1453523768
+            },
+            "expected": {
+                "scheme": "WebPush",
+                "jwt_header_b64": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9",
+                "jwt_payload_b64": "eyJhdWQiOiJodHRwczovL3B1c2guZXhhbXBsZS5uZXQiLCJleHAiOjE0NTM1MjM3NjgsInN1YiI6Im1haWx0bzpwdXNoQGV4YW1wbGUuY29tIn0",
+                "jwt_header": {
+                    "typ": "JWT",
+                    "alg": "ES256"
+                },
+                "jwt_payload": {
+                    "aud": "https://push.example.net",
+                    "exp": 1453523768,
+                    "sub": "mailto:push@example.com"
+                },
+                "signature_raw_len": 64,
+                "k_param": null,
+                "crypto_key": "p256ecdsa=BA6jvk34k6YjElHQ6S0oZwmrsqHdCNajxcod6KJnI77Dagikfb--O_kYXcR2eflRz6l3PcI2r8fPCH3BElLQHDk"
+            }
+        },
+        {
+            "id": "vapid-headers-default-expiration",
+            "kind": "expiration_clamp",
+            "input": {
+                "requested_expiration": null
+            },
+            "expected": {
+                "exp_delta_seconds": 43200
+            }
+        },
+        {
+            "id": "vapid-headers-clamped-expiration",
+            "kind": "expiration_clamp",
+            "input": {
+                "requested_expiration": 9999999999
+            },
+            "expected": {
+                "exp_delta_seconds": 43200
+            }
+        },
+        {
+            "id": "vapid-create-keys-invariants",
+            "kind": "create_keys",
+            "expected": {
+                "public_key_raw_len": 65,
+                "public_key_prefix_hex": "04",
+                "private_key_raw_len": 32,
+                "has_padding_chars": false
+            }
+        }
+    ]
+}

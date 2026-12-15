@@ -1,0 +1,335 @@
+{
+    "cases": [
+        {
+            "id": "subscription-create-nested-keys-default",
+            "kind": "subscription_create",
+            "input": {
+                "endpoint": "https://push.example.com/sub/1",
+                "keys": {
+                    "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                    "auth": "BTBZMqHH6r4Tts7J_aSIgg"
+                }
+            },
+            "expected": {
+                "ok": true,
+                "endpoint": "https://push.example.com/sub/1",
+                "public_key": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                "auth_token": "BTBZMqHH6r4Tts7J_aSIgg",
+                "content_encoding": "aesgcm"
+            }
+        },
+        {
+            "id": "subscription-create-nested-keys-aes128gcm",
+            "kind": "subscription_create",
+            "input": {
+                "endpoint": "https://push.example.com/sub/2",
+                "keys": {
+                    "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                    "auth": "BTBZMqHH6r4Tts7J_aSIgg"
+                },
+                "contentEncoding": "aes128gcm"
+            },
+            "expected": {
+                "ok": true,
+                "endpoint": "https://push.example.com/sub/2",
+                "public_key": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                "auth_token": "BTBZMqHH6r4Tts7J_aSIgg",
+                "content_encoding": "aes128gcm"
+            }
+        },
+        {
+            "id": "subscription-create-flat-keys",
+            "kind": "subscription_create",
+            "input": {
+                "endpoint": "https://push.example.com/sub/3",
+                "publicKey": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                "authToken": "BTBZMqHH6r4Tts7J_aSIgg",
+                "contentEncoding": "aes128gcm"
+            },
+            "expected": {
+                "ok": true,
+                "endpoint": "https://push.example.com/sub/3",
+                "public_key": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                "auth_token": "BTBZMqHH6r4Tts7J_aSIgg",
+                "content_encoding": "aes128gcm"
+            }
+        },
+        {
+            "id": "subscription-create-endpoint-only",
+            "kind": "subscription_create",
+            "input": {
+                "endpoint": "https://push.example.com/sub/4"
+            },
+            "expected": {
+                "ok": true,
+                "endpoint": "https://push.example.com/sub/4",
+                "public_key": null,
+                "auth_token": null,
+                "content_encoding": null
+            }
+        },
+        {
+            "id": "subscription-create-empty-encoding-defaults-aesgcm",
+            "kind": "subscription_create",
+            "input": {
+                "endpoint": "https://push.example.com/sub/5",
+                "publicKey": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                "authToken": "BTBZMqHH6r4Tts7J_aSIgg",
+                "contentEncoding": ""
+            },
+            "expected": {
+                "ok": true,
+                "endpoint": "https://push.example.com/sub/5",
+                "public_key": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                "auth_token": "BTBZMqHH6r4Tts7J_aSIgg",
+                "content_encoding": "aesgcm"
+            }
+        },
+        {
+            "id": "subscription-create-unsupported-encoding",
+            "kind": "subscription_create",
+            "input": {
+                "endpoint": "https://push.example.com/sub/6",
+                "publicKey": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                "authToken": "BTBZMqHH6r4Tts7J_aSIgg",
+                "contentEncoding": "rot13"
+            },
+            "expected": {
+                "ok": false,
+                "php_error": "This content encoding (rot13) is not supported."
+            }
+        },
+        {
+            "id": "webpush-default-options",
+            "kind": "default_options",
+            "expected": {
+                "default_options": {
+                    "TTL": 2419200,
+                    "urgency": null,
+                    "topic": null,
+                    "batchSize": 1000,
+                    "requestConcurrency": 100,
+                    "contentType": "application/octet-stream"
+                },
+                "automatic_padding": 2820,
+                "is_automatic_padding": true,
+                "reuse_vapid_headers": false
+            }
+        },
+        {
+            "id": "webpush-automatic-padding-modes",
+            "kind": "automatic_padding",
+            "expected": {
+                "false": {
+                    "value": 0,
+                    "enabled": false
+                },
+                "true": {
+                    "value": 2820,
+                    "enabled": true
+                },
+                "custom_512": {
+                    "value": 512,
+                    "enabled": true
+                },
+                "negative_error": "Padding length should be positive or zero.",
+                "too_large_error": "Automatic padding is too large. Max is 4078. Recommended max is 2820 for compatibility reasons (see README)."
+            }
+        },
+        {
+            "id": "delivery-aes128gcm-with-options",
+            "kind": "delivery_request",
+            "input": {
+                "endpoint": "https://push.example.com/wpush/v2/sub-1",
+                "content_encoding": "aes128gcm",
+                "payload": "hello webpush",
+                "automatic_padding": 0,
+                "options": {
+                    "TTL": 3600,
+                    "urgency": "high",
+                    "topic": "news"
+                },
+                "response_status": 201
+            },
+            "expected": {
+                "method": "POST",
+                "uri": "https://push.example.com/wpush/v2/sub-1",
+                "content_type": "application/octet-stream",
+                "content_encoding": "aes128gcm",
+                "content_length": "116",
+                "body_length": 116,
+                "ttl": "3600",
+                "urgency": "high",
+                "topic": "news",
+                "has_authorization_vapid": true,
+                "has_crypto_key": false,
+                "has_encryption_header": false,
+                "report": {
+                    "success": true,
+                    "expired": false,
+                    "status_code": 201,
+                    "reason": "OK"
+                }
+            }
+        },
+        {
+            "id": "delivery-aesgcm-with-vapid",
+            "kind": "delivery_request",
+            "input": {
+                "endpoint": "https://push.example.com/wpush/v1/sub-2",
+                "content_encoding": "aesgcm",
+                "payload": "hello legacy",
+                "automatic_padding": 0,
+                "options": [],
+                "response_status": 201
+            },
+            "expected": {
+                "method": "POST",
+                "uri": "https://push.example.com/wpush/v1/sub-2",
+                "content_type": "application/octet-stream",
+                "content_encoding": "aesgcm",
+                "content_length": "30",
+                "body_length": 30,
+                "ttl": "2419200",
+                "has_authorization_webpush": true,
+                "has_encryption_salt_header": true,
+                "crypto_key_has_dh_and_p256ecdsa": true,
+                "report": {
+                    "success": true,
+                    "expired": false,
+                    "status_code": 201,
+                    "reason": "OK"
+                }
+            }
+        },
+        {
+            "id": "delivery-payloadless-push",
+            "kind": "delivery_request",
+            "input": {
+                "endpoint": "https://push.example.com/wpush/v2/sub-1",
+                "content_encoding": "aes128gcm",
+                "payload": null,
+                "response_status": 201
+            },
+            "expected": {
+                "content_length": "0",
+                "body_length": 0,
+                "has_content_type": false,
+                "has_content_encoding": false,
+                "ttl": "2419200",
+                "has_authorization_vapid": true,
+                "report": {
+                    "success": true,
+                    "expired": false
+                }
+            }
+        },
+        {
+            "id": "delivery-declarative-content-type",
+            "kind": "delivery_request",
+            "expected": {
+                "content_type": "application/json",
+                "content_encoding": "aes128gcm"
+            }
+        },
+        {
+            "id": "delivery-payload-too-large",
+            "kind": "payload_limit",
+            "input": {
+                "payload_length": 4079
+            },
+            "expected": {
+                "rejected": true,
+                "php_error": "Size of payload must not be greater than 4078 octets."
+            }
+        },
+        {
+            "id": "report-status-200",
+            "kind": "report_classification",
+            "expected": {
+                "success": true,
+                "expired": false,
+                "status_code": 200,
+                "reason": "OK",
+                "endpoint": "https://push.example.com/wpush/v2/sub-1"
+            }
+        },
+        {
+            "id": "report-status-201",
+            "kind": "report_classification",
+            "expected": {
+                "success": true,
+                "expired": false,
+                "status_code": 201,
+                "reason": "OK",
+                "endpoint": "https://push.example.com/wpush/v2/sub-1"
+            }
+        },
+        {
+            "id": "report-status-404-expired",
+            "kind": "report_classification",
+            "expected": {
+                "success": false,
+                "expired": true,
+                "status_code": 404,
+                "reason": "Not Found",
+                "endpoint": "https://push.example.com/wpush/v2/sub-1"
+            }
+        },
+        {
+            "id": "report-status-410-expired",
+            "kind": "report_classification",
+            "expected": {
+                "success": false,
+                "expired": true,
+                "status_code": 410,
+                "reason": "Gone",
+                "endpoint": "https://push.example.com/wpush/v2/sub-1"
+            }
+        },
+        {
+            "id": "report-status-429-rate-limited",
+            "kind": "report_classification",
+            "expected": {
+                "success": false,
+                "expired": false,
+                "status_code": 429,
+                "reason": "Too Many Requests",
+                "endpoint": "https://push.example.com/wpush/v2/sub-1"
+            }
+        },
+        {
+            "id": "report-status-500-server-error",
+            "kind": "report_classification",
+            "expected": {
+                "success": false,
+                "expired": false,
+                "status_code": 500,
+                "reason": "Internal Server Error",
+                "endpoint": "https://push.example.com/wpush/v2/sub-1"
+            }
+        },
+        {
+            "id": "report-status-transport-error",
+            "kind": "report_classification",
+            "expected": {
+                "success": false,
+                "expired": false,
+                "status_code": null,
+                "reason": "connection refused",
+                "endpoint": "https://push.example.com/wpush/v2/sub-1"
+            }
+        },
+        {
+            "id": "delivery-batch-queue-and-vapid-reuse",
+            "kind": "batch_and_reuse",
+            "expected": {
+                "pending_before_flush": 3,
+                "pending_after_flush": 0,
+                "report_count": 3,
+                "all_succeeded": true,
+                "reused_same_authorization_header": true
+            }
+        }
+    ]
+}

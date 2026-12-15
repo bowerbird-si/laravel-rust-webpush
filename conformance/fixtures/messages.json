@@ -1,0 +1,181 @@
+{
+    "cases": [
+        {
+            "id": "message-webpush-empty",
+            "kind": "webpush_message",
+            "expected": {
+                "array": [],
+                "options": []
+            }
+        },
+        {
+            "id": "message-webpush-full",
+            "kind": "webpush_message",
+            "expected": {
+                "array": {
+                    "title": "New order",
+                    "actions": [
+                        {
+                            "title": "View",
+                            "action": "view_order"
+                        },
+                        {
+                            "title": "Dismiss",
+                            "action": "dismiss_order",
+                            "icon": "/icons/close.png"
+                        }
+                    ],
+                    "badge": "/icons/badge.png",
+                    "body": "Order #42 is ready",
+                    "dir": "ltr",
+                    "icon": "/icons/order.png",
+                    "image": "/images/preview.jpg",
+                    "lang": "en",
+                    "renotify": true,
+                    "requireInteraction": true,
+                    "tag": "order-42",
+                    "vibrate": [
+                        100,
+                        50,
+                        100
+                    ],
+                    "data": {
+                        "order_id": 42
+                    }
+                },
+                "options": {
+                    "TTL": 300,
+                    "urgency": "high",
+                    "topic": "orders"
+                }
+            }
+        },
+        {
+            "id": "message-webpush-falsy-filtering",
+            "kind": "webpush_message",
+            "expected": {
+                "array": {
+                    "title": "Filter check",
+                    "data": {
+                        "count": 0
+                    }
+                },
+                "options": []
+            }
+        },
+        {
+            "id": "message-declarative-minimal",
+            "kind": "declarative_message",
+            "expected": {
+                "array": {
+                    "web_push": 8030,
+                    "notification": {
+                        "title": "Minimal alert",
+                        "navigate": "https://example.com/alerts/1"
+                    }
+                },
+                "options": {
+                    "contentType": "application/json"
+                }
+            }
+        },
+        {
+            "id": "message-declarative-full",
+            "kind": "declarative_message",
+            "expected": {
+                "array": {
+                    "web_push": 8030,
+                    "notification": {
+                        "title": "System update",
+                        "actions": [
+                            {
+                                "title": "Open",
+                                "action": "open_update",
+                                "navigate": "https://example.com/updates/9"
+                            },
+                            {
+                                "title": "Later",
+                                "action": "snooze",
+                                "navigate": "https://example.com/snooze",
+                                "icon": "/snooze.png"
+                            }
+                        ],
+                        "badge": "/badge.png",
+                        "body": "Version 2 is live",
+                        "dir": "rtl",
+                        "icon": "/icon.png",
+                        "image": "/banner.png",
+                        "lang": "ar",
+                        "navigate": "https://example.com/updates/9",
+                        "renotify": true,
+                        "requireInteraction": true,
+                        "silent": true,
+                        "tag": "sys-update",
+                        "timestamp": 1763059844,
+                        "vibrate": [
+                            200,
+                            100
+                        ],
+                        "data": {
+                            "release": "2.0"
+                        }
+                    },
+                    "mutable": true
+                },
+                "options": {
+                    "TTL": 600,
+                    "contentType": "application/json"
+                }
+            }
+        },
+        {
+            "id": "message-declarative-mutable-false-and-falsy",
+            "kind": "declarative_message",
+            "expected": {
+                "array": {
+                    "web_push": 8030,
+                    "notification": {
+                        "title": "Immutable alert",
+                        "navigate": "https://example.com"
+                    },
+                    "mutable": false
+                },
+                "options": {
+                    "contentType": "application/json"
+                }
+            }
+        },
+        {
+            "id": "message-declarative-missing-title",
+            "kind": "declarative_validation_error",
+            "expected": {
+                "failed": true,
+                "php_error": "\"title\" must be set for Declarative Web Push messages"
+            }
+        },
+        {
+            "id": "message-declarative-blank-title",
+            "kind": "declarative_validation_error",
+            "expected": {
+                "failed": true,
+                "php_error": "\"title\" must be set for Declarative Web Push messages"
+            }
+        },
+        {
+            "id": "message-declarative-missing-navigate",
+            "kind": "declarative_validation_error",
+            "expected": {
+                "failed": true,
+                "php_error": "\"navigate\" must be set for Declarative Web Push messages"
+            }
+        },
+        {
+            "id": "message-declarative-blank-navigate",
+            "kind": "declarative_validation_error",
+            "expected": {
+                "failed": true,
+                "php_error": "\"navigate\" must be set for Declarative Web Push messages"
+            }
+        }
+    ]
+}
