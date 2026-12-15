@@ -1,0 +1,33 @@
+[package]
+name = "laravel-rust-webpush-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+laravel-rust-webpush-core = { path = "../crates/laravel-rust-webpush-core", default-features = false, features = ["test-hooks"] }
+
+[[bin]]
+name = "fuzz_subscription_parse"
+path = "fuzz_targets/fuzz_subscription_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_vapid_parse"
+path = "fuzz_targets/fuzz_vapid_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_encrypt_payload"
+path = "fuzz_targets/fuzz_encrypt_payload.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,43 @@
+[package]
+name = "laravel-rust-webpush-core"
+description = "Rust port of laravel-notification-channels/webpush and minishlink/web-push: RFC 8030/8291/8292 Web Push encryption, VAPID auth, and delivery without a framework. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/laravel-rust-webpush-core"
+readme = "README.md"
+keywords = ["laravel", "webpush", "vapid", "push", "notifications"]
+categories = ["web-programming", "cryptography"]
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[features]
+default = ["reqwest"]
+reqwest = ["dep:reqwest", "dep:tokio", "dep:rustls"]
+test-hooks = []
+
+[dependencies]
+p256 = { version = "0.14", features = ["ecdh", "ecdsa", "pem", "pkcs8", "getrandom"] }
+aes-gcm = { version = "0.11", features = ["zeroize"] }
+hkdf = "0.13"
+sha2 = { version = "0.11", features = ["zeroize"] }
+zeroize = { version = "1", features = ["derive"] }
+getrandom = "0.4"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+url = "2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"], optional = true }
+tokio = { version = "1", features = ["net", "time", "sync"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util"] }
+
+[lints]
+workspace = true

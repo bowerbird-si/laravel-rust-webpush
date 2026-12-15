@@ -48,44 +48,75 @@ verified = 2026-12-15
 [[ability]]
 id = "encryption.pad_aes128gcm"
 upstream = "Minishlink\\WebPush\\Encryption::padPayload() for ContentEncoding::aes128gcm (RFC 8291)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_padding_and_key_serialization",
+  "conformance/fixtures/encryption.json#pad-aes128gcm-over-max",
+]
 
 [[ability]]
 id = "encryption.pad_aesgcm"
 upstream = "Minishlink\\WebPush\\Encryption::padPayload() for ContentEncoding::aesgcm (legacy draft-03)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_padding_and_key_serialization",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::rejects_invalid_keys_options_and_expiration",
+  "conformance/fixtures/encryption.json#pad-aesgcm-utf8-7",
+]
 
 [[ability]]
 id = "encryption.max_payload_length"
 upstream = "Encryption::MAX_PAYLOAD_LENGTH (4078) and MAX_COMPATIBILITY_PAYLOAD_LENGTH (2820) limits"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_padding_and_key_serialization",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_queue_limits_batching_and_header_reuse",
+  "conformance/fixtures/delivery.json#delivery-payload-too-large",
+]
 
 [[ability]]
 id = "encryption.aes128gcm"
 upstream = "Minishlink\\WebPush\\Encryption::encrypt() / deterministicEncrypt() for aes128gcm (RFC 8291 ECDH P-256 + HKDF-SHA256 + AES-128-GCM)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/support/deterministic.rs::php_deterministic_encryption",
+  "crates/laravel-rust-webpush-core/tests/support/deterministic.rs::rfc8291_appendix_a",
+  "conformance/fixtures/encryption.json#encrypt-aes128gcm-max-4078",
+]
 
 [[ability]]
 id = "encryption.aesgcm"
 upstream = "Minishlink\\WebPush\\Encryption::encrypt() / deterministicEncrypt() for legacy aesgcm"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/support/deterministic.rs::php_deterministic_encryption",
+  "conformance/fixtures/encryption.json#encrypt-aesgcm-padded-64",
+]
 
 [[ability]]
 id = "encryption.content_coding_header"
 upstream = "Minishlink\\WebPush\\Encryption::getContentCodingHeader() (RFC 8291 86-byte header for aes128gcm; empty for aesgcm)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/support/deterministic.rs::php_deterministic_encryption",
+  "conformance/fixtures/encryption.json#encrypt-rfc8291-appendix-a",
+]
 
 [[ability]]
 id = "encryption.public_key_serialization"
 upstream = "Minishlink\\WebPush\\Utils::serializePublicKey() / unserializePublicKey() for uncompressed P-256 SEC1 keys"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_padding_and_key_serialization",
+  "conformance/fixtures/encryption.json#pubkey-unserialize-compressed-rejected",
+]
 
 # ---------------------------------------------------------------------------
 # VAPID authentication (minishlink/web-push, RFC 8292)
@@ -94,38 +125,66 @@ core = false
 [[ability]]
 id = "vapid.validate_keys"
 upstream = "Minishlink\\WebPush\\VAPID::validate() for subject, base64url/base64 public key (65 bytes) and private key (32 bytes)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_vapid_credentials",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::rejects_invalid_keys_options_and_expiration",
+  "conformance/fixtures/vapid.json#vapid-validate-standard-base64",
+]
 
 [[ability]]
 id = "vapid.validate_pem"
 upstream = "Minishlink\\WebPush\\VAPID::validate() with pem / pemFile EC P-256 private key input"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_vapid_credentials",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::pem_pkcs8_and_file",
+  "conformance/fixtures/vapid.json#vapid-validate-pem",
+]
 
 [[ability]]
 id = "vapid.headers_aes128gcm"
 upstream = "Minishlink\\WebPush\\VAPID::getVapidHeaders() for aes128gcm (Authorization: vapid t=<jwt>, k=<pub>; exp clamped <= 12h)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/support/deterministic.rs::php_vapid_headers_and_expiration",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::rfc8292_signature",
+  "conformance/fixtures/vapid.json#vapid-headers-aes128gcm-mailto",
+]
 
 [[ability]]
 id = "vapid.headers_aesgcm"
 upstream = "Minishlink\\WebPush\\VAPID::getVapidHeaders() for aesgcm (Authorization: WebPush <jwt> + Crypto-Key: p256ecdsa=<pub>)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/support/deterministic.rs::php_vapid_headers_and_expiration",
+  "conformance/fixtures/vapid.json#vapid-headers-aesgcm-mailto",
+]
 
 [[ability]]
 id = "vapid.create_keys"
 upstream = "Minishlink\\WebPush\\VAPID::createVapidKeys() generating uncompressed P-256 VAPID keypairs"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_vapid_credentials",
+  "conformance/fixtures/vapid.json#vapid-create-keys-invariants",
+]
 
 [[ability]]
 id = "vapid.header_reuse"
 upstream = "Minishlink\\WebPush\\WebPush::setReuseVAPIDHeaders() / getReuseVAPIDHeaders() caching per-origin VAPID headers during flush"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_queue_limits_batching_and_header_reuse",
+  "conformance/fixtures/delivery.json#delivery-batch-queue-and-vapid-reuse",
+  "crates/laravel-rust-webpush-core/src/client.rs::vapid_cache_separates_credentials_origins_and_encodings_and_replaces_expired_headers",
+]
 
 # ---------------------------------------------------------------------------
 # Subscription, request preparation, delivery and reports (minishlink/web-push, RFC 8030)
@@ -134,50 +193,85 @@ core = false
 [[ability]]
 id = "subscription.create"
 upstream = "Minishlink\\WebPush\\Subscription::create() and constructor (nested keys.p256dh/auth, flat keys, contentEncoding defaults)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_subscription_create",
+  "conformance/fixtures/delivery.json#subscription-create-nested-keys-default",
+]
 
 [[ability]]
 id = "delivery.request_headers"
 upstream = "Minishlink\\WebPush\\WebPush::prepare() setting TTL, Urgency, Topic, Content-Type, Content-Encoding, Content-Length, Authorization, Encryption and Crypto-Key"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_delivery_requests",
+  "conformance/fixtures/delivery.json#delivery-aesgcm-with-vapid",
+]
 
 [[ability]]
 id = "delivery.endpoint_validation"
 upstream = "Push endpoint URL validation and SSRF protection before HTTP delivery"
-status = "planned"
+status = "diverged"
 core = true
+reason = "The strict endpoint policy requires HTTPS and rejects local and special-purpose IPs in URLs and DNS results. The HTTP transport also disables redirects. This closes SSRF paths and classifies only 2xx responses as successful."
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::endpoint_validation_blocks_ssrf",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::reqwest_loopback_caps_response_and_disables_redirects",
+]
 
 [[ability]]
 id = "delivery.queue_and_flush"
 upstream = "Minishlink\\WebPush\\WebPush::queueNotification(), countPendingNotifications(), sendOneNotification() and flush(?batchSize)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_queue_limits_batching_and_header_reuse",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_delivery_requests",
+  "conformance/fixtures/delivery.json#delivery-batch-queue-and-vapid-reuse",
+]
 
 [[ability]]
 id = "delivery.flush_pooled"
 upstream = "Minishlink\\WebPush\\WebPush::flushPooled() for concurrent batched HTTP delivery"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::flush_pooled_respects_batches_and_concurrency",
+]
 
 [[ability]]
 id = "delivery.default_options"
 upstream = "Minishlink\\WebPush\\WebPush::setDefaultOptions(), getDefaultOptions(), setAutomaticPadding(), getAutomaticPadding() and isAutomaticPadding()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_default_options_and_padding",
+  "conformance/fixtures/delivery.json#webpush-default-options",
+]
 
 [[ability]]
 id = "report.status_and_expiry"
 upstream = "Minishlink\\WebPush\\MessageSentReport (isSuccess, isSubscriptionExpired on 404/410, reason, endpoint, response content, JSON serialization)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_report_classification",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::reqwest_loopback_caps_response_and_disables_redirects",
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::secrets_are_redacted",
+  "conformance/fixtures/delivery.json#report-status-410-expired",
+]
 
 [[ability]]
 id = "utils.requirements"
 upstream = "Minishlink\\WebPush\\Utils::checkRequirement*() checking PHP runtime extensions"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Cargo builds the cryptography and HTTP dependencies into the Rust package. The package has no PHP extension checks."
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::rust_core_requires_no_php_runtime",
+]
 
 # ---------------------------------------------------------------------------
 # Message builders (laravel-notification-channels/webpush)
@@ -186,20 +280,32 @@ core = false
 [[ability]]
 id = "message.webpush_builder"
 upstream = "NotificationChannels\\WebPush\\WebPushMessage fluent setters, getOptions() and toArray() falsy filtering"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_message_builders",
+  "conformance/fixtures/messages.json#message-webpush-falsy-filtering",
+]
 
 [[ability]]
 id = "message.declarative_builder"
 upstream = "NotificationChannels\\WebPush\\DeclarativeWebPushMessage (web_push: 8030, notification, mutable, application/json contentType)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_message_builders",
+  "conformance/fixtures/messages.json#message-declarative-mutable-false-and-falsy",
+]
 
 [[ability]]
 id = "message.declarative_validation"
 upstream = "NotificationChannels\\WebPush\\DeclarativeWebPushMessage::toArray() throwing MessageValidationFailed on missing or blank title/navigate"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::php_message_builders",
+  "conformance/fixtures/messages.json#message-declarative-blank-navigate",
+]
 
 # ---------------------------------------------------------------------------
 # Laravel channel, storage, config, command and provider
