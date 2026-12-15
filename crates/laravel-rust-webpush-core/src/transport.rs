@@ -18,18 +18,15 @@ impl fmt::Debug for HttpRequest {
         let headers: BTreeMap<_, _> = self
             .headers
             .iter()
-            .map(|(name, value)| {
-                let value = if name.eq_ignore_ascii_case("authorization")
-                    || name.eq_ignore_ascii_case("crypto-key")
-                {
-                    "[REDACTED]"
-                } else {
-                    value.as_str()
-                };
-                (name, value)
+            .filter(|(name, _)| {
+                matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "content-encoding" | "content-length" | "content-type" | "ttl" | "urgency" | "topic"
+                )
             })
             .collect();
         f.debug_struct("HttpRequest")
+            .field("endpoint", &crate::redact_endpoint(&self.endpoint))
             .field("headers", &headers)
             .field("body_len", &self.body.len())
             .finish_non_exhaustive()
@@ -171,7 +168,8 @@ mod reqwest_transport {
                 .policy
                 .validate(&request.endpoint)
                 .map_err(|_| TransportError::BlockedEndpoint)?;
-            let mut headers = HeaderMap::with_capacity(request.headers.len());
+            let mut headers = HeaderMap::try_with_capacity(request.headers.len())
+                .map_err(|_| TransportError::InvalidRequest)?;
             for (name, value) in request.headers {
                 let name =
                     HeaderName::from_bytes(name.as_bytes()).map_err(|_| TransportError::InvalidRequest)?;

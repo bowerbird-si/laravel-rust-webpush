@@ -89,6 +89,20 @@ pub fn extract_audience(endpoint: &str) -> Result<String, WebPushError> {
     Ok(parse_http_url(endpoint)?.origin().ascii_serialization())
 }
 
+/// Remove the capability path, query, and other non-origin data from a push URL.
+///
+/// ```
+/// use laravel_rust_webpush_core::redact_endpoint;
+/// assert_eq!(redact_endpoint("https://push.example.com:8443/sub?key=secret"),
+///     "https://push.example.com:8443/[REDACTED]");
+/// ```
+pub fn redact_endpoint(endpoint: &str) -> String {
+    match extract_audience(endpoint) {
+        Ok(origin) => format!("{origin}/[REDACTED]"),
+        Err(_) => "[REDACTED]".to_owned(),
+    }
+}
+
 /// Identify private, local, multicast, and special-purpose IP ranges.
 pub fn is_blocked_ip(address: IpAddr) -> bool {
     match address {

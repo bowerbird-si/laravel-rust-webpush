@@ -46,30 +46,40 @@ Rust returns `MessagePayload` from `ToChannel<WebPushChannel, User>`:
 ```rust
 use laravel_rust_webpush::{MessagePayload, SendOptions, WebPushMessage};
 
-let message = MessagePayload::Standard(
-    WebPushMessage::new()
-        .title("Order ready")
-        .body("Pickup is available.")
-        .action("View", "view_order")
-        .options(SendOptions::new().ttl(3600)),
-);
+fn order_ready() -> MessagePayload {
+    MessagePayload::Standard(
+        WebPushMessage::new()
+            .title("Order ready")
+            .body("Pickup is available.")
+            .action("View", "view_order", None)
+            .with_options(SendOptions {
+                ttl: Some(3600),
+                ..SendOptions::default()
+            }),
+    )
+}
 ```
 
 ## Deliberate differences from PHP
 
-Every `diverged` row in [`parity.toml`](../parity.toml) is listed here:
-
-1. **Strict endpoint validation and SSRF protection (`delivery.endpoint_validation`):**
-   PHP passes endpoints through `parse_url()` without checking schemes or resolved IP addresses. Rust enforces `EndpointPolicy::strict()` by default: only `https://` endpoints are accepted, credentials and fragments are rejected, URLs over 1024 ASCII bytes are rejected, private/loopback/link-local/multicast/special-purpose IPs are blocked both as literal hosts and in DNS answers, redirects are disabled, and only HTTP 2xx responses count as success. Use `EndpointPolicy::allow_insecure_for_testing()` only with local test servers.
-2. **No PHP runtime extension checks (`utils.requirements`):**
-   `Minishlink\WebPush\Utils::checkRequirement*()` checks `ext-curl`, `ext-mbstring`, and `ext-openssl` at runtime. Rust links audited RustCrypto crates and its HTTP transport at compile time, so no runtime extension probe is needed.
-3. **Typed configuration and embedded migrations (`provider.publish_assets`):**
-   Instead of `php artisan vendor:publish`, `WebPushServiceProvider` discovers `WebPushConfig` from environment variables and registers bundled migrations directly. Call `WebPushServiceProvider::new().without_migrations()` to use a custom schema.
+- `encryption.pad_aesgcm` — Legacy `aesgcm` adds zero padding bytes when the plaintext exceeds the configured padding target.
+- `encryption.aesgcm` — Legacy `aesgcm` accepts decoded auth tokens from 1 through 64 bytes. Key and auth-token decoding reject base64 input longer than 512 bytes.
+- `vapid.validate_keys` — VAPID credentials require a `mailto:` or `https:` subject and a matching public/private key pair.
+- `delivery.endpoint_validation` — The strict endpoint policy requires HTTPS and blocks special-purpose IPs in URLs and DNS answers. The built-in transport disables redirects, environment proxies, and automatic retries.
+- `delivery.queue_and_flush` — VAPID credentials apply to the client. `send_one_notification` leaves other queued notifications pending.
+- `report.status_and_expiry` — Only 2xx responses count as success. Report JSON includes `status_code` and an origin-only endpoint with a redaction marker. Raw requests, responses, and payloads stay out of JSON.
+- `utils.requirements` — Cargo builds the encryption and HTTP dependencies. Applications skip PHP runtime extension checks.
+- `config.vapid` — `VAPID_PEM_FILE` can supply both VAPID keys. Production boot requires valid credentials.
+- `config.storage_and_client` — The subscription store inherits the app’s default DB connection. Use `WEBPUSH_TIMEOUT` for HTTP timeouts and a custom transport for other client settings.
+- `channel.send` — Queued routes use `APP_KEY` to encrypt the endpoint and carry the row identity, owner, and generation. Workers load credentials from the store and skip stale routes. Invalid subscriptions fail individually in route order.
+- `channel.report_handler` — Expiry cleanup on HTTP 404 or 410 deletes only the revision used for the send. Renewals and ownership transfers survive delayed responses.
+- `storage.subscriptions` — Registration validates endpoints and supplied keys before any write. New SQL writes encrypt auth tokens with `APP_KEY`. Re-saving imported plaintext subscriptions encrypts them. Corrupt rows fail delivery individually.
+- `storage.migrations` — The bundled migration creates a unique 1,024-character endpoint, binary collations on MySQL and MariaDB, a `generation` column, and a text `auth_token` column. Existing PHP tables need an application migration in place of PHP’s separate 500-to-1,024 upgrade.
+- `provider.publish_assets` — Laravel for Rust discovers typed configuration and registers embedded migrations. Use `without_migrations()` for an application-managed schema.
 
 ## Migration traps to watch for
 
 - **Falsy filtering on messages:** Matching PHP's `array_filter(get_object_vars($this))`, `WebPushMessage` omits `false`, empty strings, and empty arrays from serialized JSON. On `DeclarativeWebPushMessage`, top-level `mutable(false)` is preserved while falsy fields inside `notification` (such as `silent(false)` or `timestamp(0)`) are omitted.
 - **Content encoding defaults:** Just like PHP, `Subscription::from_json` / `Subscription::new` defaults a keyed subscription with no explicit encoding to `aesgcm`, while `WebPushChannel` defaults a stored subscription whose `content_encoding` column is `NULL` to `aes128gcm`.
-- **Strict VAPID subjects:** Rust enforces RFC 8292 `mailto:` or `https:` subjects and rejects `http:` subjects and keypair mismatches during `VapidConfig` validation.
-- **Legacy `aesgcm` padding overflow:** When `payload.len() > max_length_to_pad` under `aesgcm`, Rust clamps padding to `0` bytes instead of wrapping an unsigned 16-bit integer.
 - **Database driver features:** `laravel-rust-webpush` defaults to `postgres`. For SQLite or MySQL, set `default-features = false` and enable `sqlite` or `mysql`.
+- **Existing subscription tables:** Widen `auth_token` to nullable text and add `generation` as a non-null signed big integer with default `1`. Keep endpoint uniqueness and use case-sensitive equality for endpoint and owner values. Register the provider with `without_migrations()` if your application manages the table.

@@ -4,7 +4,7 @@ Configure VAPID credentials, automatic payload padding, HTTP timeouts, database 
 
 ## Environment variables
 
-`WebPushServiceProvider` discovers `WebPushConfig` from your environment. Every variable matches its PHP equivalent in `laravel-notification-channels/webpush`.
+`WebPushServiceProvider` discovers `WebPushConfig` from your environment. VAPID settings follow the PHP package’s names. Storage encryption and queue endpoints use Laravel’s application key.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -12,6 +12,8 @@ Configure VAPID credentials, automatic payload padding, HTTP timeouts, database 
 | `VAPID_PUBLIC_KEY` | none | Base64url or standard base64 uncompressed P-256 public key (65 raw bytes). |
 | `VAPID_PRIVATE_KEY` | none | Base64url or standard base64 P-256 private scalar (32 raw bytes). |
 | `VAPID_PEM_FILE` | none | Path to a SEC1 (`BEGIN EC PRIVATE KEY`) or PKCS#8 (`BEGIN PRIVATE KEY`) P-256 private key file. Paths starting with `storage` resolve relative to `base_path`. |
+| `APP_KEY` | none | Encrypts SQL authentication tokens and serialized queue endpoints. Configure it for both the application and workers. |
+| `APP_PREVIOUS_KEYS` | none | Allows decryption with the previous Laravel keys during rotation. |
 | `WEBPUSH_DB_TABLE` | `push_subscriptions` | Subscription table name. Must match `^[a-zA-Z_][a-zA-Z0-9_]*$`. |
 | `WEBPUSH_DB_CONNECTION` | app default | Named Laravel database connection for subscription storage. |
 | `WEBPUSH_AUTOMATIC_PADDING` | `true` (`2820`) | Target payload padding length in bytes (`true` = `2820`, `false` = `0`, or an integer `0..=4078`). |
@@ -43,6 +45,10 @@ fn configure_app() {
         });
 }
 ```
+
+## Payload sizing
+
+A service that accepts 4,096-byte HTTP bodies can carry up to 3,993 bytes of unpadded `aes128gcm` plaintext. Budget for message JSON and keep the padding target within the same limit. [RFC 8291 §4](https://www.rfc-editor.org/rfc/rfc8291.html#section-4)
 
 ## Cargo features
 

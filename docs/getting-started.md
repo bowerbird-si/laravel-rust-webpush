@@ -76,6 +76,8 @@ Pass `--show` to print keys without editing `.env`, or `--force` to overwrite ex
 VAPID_SUBJECT=https://example.com
 ```
 
+Configure Laravel's `APP_KEY` before storing browser authentication secrets or queueing Web Push notifications. Use the same key configuration in the application and its workers.
+
 Then run your application's database migrations to create the `push_subscriptions` table:
 
 ```shellscript

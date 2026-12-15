@@ -392,7 +392,15 @@ async fn verify_delivery_request(case: &Value) -> TestResult {
             "report" => {
                 let actual = serde_json::to_value(&report)?;
                 for (field, value) in expected.as_object().expect("report fields") {
-                    assert_eq!(actual[field], *value, "{id}/{field}");
+                    if field == "endpoint" {
+                        assert_eq!(report.endpoint(), value, "{id}/{field}");
+                        assert_eq!(
+                            actual[field],
+                            laravel_rust_webpush_core::redact_endpoint(report.endpoint())
+                        );
+                    } else {
+                        assert_eq!(actual[field], *value, "{id}/{field}");
+                    }
                 }
                 continue;
             }
@@ -425,7 +433,10 @@ fn php_report_classification() {
                 },
             );
             let report = MessageSentReport::from_response(ENDPOINT, result);
-            assert_eq!(serde_json::to_value(report)?, *expected, "{}", case["id"]);
+            assert_eq!(report.endpoint(), expected["endpoint"]);
+            let mut expected = expected.clone();
+            expected["endpoint"] = json!(laravel_rust_webpush_core::redact_endpoint(report.endpoint()));
+            assert_eq!(serde_json::to_value(report)?, expected, "{}", case["id"]);
             Ok(())
         });
     }
@@ -698,18 +709,20 @@ fn secrets_are_redacted() -> TestResult {
     let keys = generate_vapid_keys()?;
     let config = VapidConfig::from_keys("https://example.com", &keys.public_key, &keys.private_key)?;
     let vapid = config.vapid_headers("https://push.example.com", ContentEncoding::Aes128Gcm, None)?;
-    let subscription = make_subscription(ENDPOINT, ContentEncoding::Aes128Gcm)?;
+    let endpoint = "https://push.example.com/private-capability?token=private-query";
+    let subscription = make_subscription(endpoint, ContentEncoding::Aes128Gcm)?;
     let request = HttpRequest {
-        endpoint: ENDPOINT.to_owned(),
+        endpoint: endpoint.to_owned(),
         headers: [
             ("authorization".to_owned(), vapid.authorization.to_string()),
             ("CRYPTO-KEY".to_owned(), "sensitive-header".to_owned()),
+            ("Proxy-Authorization".to_owned(), "proxy-credential".to_owned()),
         ]
         .into(),
         body: b"sensitive-body".to_vec(),
     };
     let report = MessageSentReport::from_response(
-        ENDPOINT,
+        endpoint,
         Ok(HttpResponse {
             status_code: 201,
             body: vapid.authorization.as_bytes().to_vec(),
@@ -722,6 +735,9 @@ fn secrets_are_redacted() -> TestResult {
         AUTH,
         "sensitive-header",
         "sensitive-body",
+        "private-capability",
+        "private-query",
+        "proxy-credential",
     ] {
         assert!(!debug.contains(secret));
     }
@@ -981,5 +997,40 @@ async fn reqwest_loopback_caps_response_and_disables_redirects() -> TestResult {
         timeout(Duration::from_millis(40), other.accept()).await.is_err(),
         "followed redirect"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn send_one_leaves_the_queue_pending() -> TestResult {
+    let transport = CapturingTransport::new(201);
+    let mut client = WebPushClient::new(transport);
+    client.queue_notification(
+        make_subscription("https://push.example.com/queued", ContentEncoding::Aes128Gcm)?,
+        None,
+        SendOptions::default(),
+    )?;
+    let immediate = "https://push.example.com/immediate";
+    let report = client
+        .send_one_notification(
+            make_subscription(immediate, ContentEncoding::Aes128Gcm)?,
+            None,
+            SendOptions::default(),
+        )
+        .await?;
+    assert_eq!(report.endpoint(), immediate);
+    assert_eq!(client.count_pending_notifications(), 1);
+    let reports = client.flush(None).await?;
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].endpoint(), "https://push.example.com/queued");
+    Ok(())
+}
+
+#[test]
+fn legacy_auth_token_length_and_base64_bounds() -> TestResult {
+    for size in [0, 1, 64, 65, 512] {
+        let auth = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(vec![1; size]);
+        let result = Subscription::new(ENDPOINT, None, Some(auth), Some(ContentEncoding::AesGcm));
+        assert_eq!(result.is_ok(), (1..=64).contains(&size));
+    }
     Ok(())
 }

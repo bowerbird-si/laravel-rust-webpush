@@ -1,5 +1,5 @@
 use laravel::notification;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeSeq};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -9,14 +9,77 @@ use crate::{
 
 /// Routes PHP WebPushChannel notifications to one or more subscriptions.
 ///
+/// Serialize persisted routes inside an application scope with an `APP_KEY`.
+/// The worker decrypts the endpoint and loads credentials from the store.
+///
 /// ```
 /// use laravel_rust_webpush::{PushSubscriptions, StoredSubscription};
 /// let route = PushSubscriptions::from(StoredSubscription::default());
 /// assert_eq!(route.subscriptions().len(), 1);
 /// ```
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, Default)]
 pub struct PushSubscriptions(Vec<StoredSubscription>);
+
+// The worker needs the exact endpoint for its lookup, but the queue record
+// must not expose a capability URL. The application key protects that field.
+#[derive(Serialize, Deserialize)]
+struct RouteReference<'a> {
+    id: Option<i64>,
+    generation: Option<i64>,
+    subscribable_type: std::borrow::Cow<'a, str>,
+    subscribable_id: std::borrow::Cow<'a, str>,
+    endpoint: String,
+}
+
+impl Serialize for PushSubscriptions {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if !self.0.is_empty() && laravel::context::Context::current().is_none() {
+            return Err(serde::ser::Error::custom(
+                "push routes require an application scope",
+            ));
+        }
+        let mut sequence = serializer.serialize_seq(Some(self.0.len()))?;
+        for subscription in &self.0 {
+            let endpoint = laravel::crypt::encrypt_string(&subscription.endpoint)
+                .map_err(|_| serde::ser::Error::custom("unable to encrypt push route endpoint"))?;
+            sequence.serialize_element(&RouteReference {
+                id: subscription.id,
+                generation: subscription.generation,
+                subscribable_type: subscription.subscribable_type.as_str().into(),
+                subscribable_id: subscription.subscribable_id.as_str().into(),
+                endpoint,
+            })?;
+        }
+        sequence.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for PushSubscriptions {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let routes = Vec::<RouteReference<'_>>::deserialize(deserializer)?;
+        if !routes.is_empty() && laravel::context::Context::current().is_none() {
+            return Err(serde::de::Error::custom(
+                "push routes require an application scope",
+            ));
+        }
+        routes
+            .into_iter()
+            .map(|route| {
+                let endpoint = laravel::crypt::decrypt_string(&route.endpoint)
+                    .map_err(|_| serde::de::Error::custom("unable to decrypt push route endpoint"))?;
+                Ok(StoredSubscription {
+                    id: route.id,
+                    generation: route.generation,
+                    subscribable_type: route.subscribable_type.into_owned(),
+                    subscribable_id: route.subscribable_id.into_owned(),
+                    endpoint,
+                    ..StoredSubscription::default()
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Self)
+    }
+}
 
 impl PushSubscriptions {
     /// Read the PHP pushSubscriptions relation supplied to the channel.
@@ -71,8 +134,8 @@ impl ReportHandler for DefaultReportHandler {
                 .dispatch()
                 .await?;
             } else {
-                if report.is_subscription_expired() {
-                    store.delete_by_endpoint(&subscription.endpoint).await?;
+                if report.is_subscription_expired() && subscription.is_persisted() {
+                    store.delete_if_matches(subscription).await?;
                 }
                 NotificationFailed {
                     report: report.clone(),

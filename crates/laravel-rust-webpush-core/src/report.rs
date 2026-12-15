@@ -39,7 +39,15 @@ impl MessageSentReport {
         }
     }
 
-    pub(crate) fn preparation_failed(endpoint: String, error: WebPushError) -> Self {
+    /// Build a failure report for a notification that could not be prepared for delivery.
+    ///
+    /// ```
+    /// use laravel_rust_webpush_core::{MessageSentReport, WebPushError};
+    /// let report = MessageSentReport::preparation_failed("https://push.example.com/sub", WebPushError::InvalidSubscription);
+    /// assert!(!report.is_success());
+    /// ```
+    pub fn preparation_failed(endpoint: impl Into<String>, error: WebPushError) -> Self {
+        let endpoint = endpoint.into();
         Self {
             endpoint,
             status_code: None,
@@ -82,6 +90,7 @@ impl MessageSentReport {
 impl fmt::Debug for MessageSentReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MessageSentReport")
+            .field("endpoint", &crate::redact_endpoint(&self.endpoint))
             .field("status_code", &self.status_code)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
@@ -94,7 +103,7 @@ impl Serialize for MessageSentReport {
         report.serialize_field("success", &self.is_success())?;
         report.serialize_field("expired", &self.is_subscription_expired())?;
         report.serialize_field("reason", self.reason())?;
-        report.serialize_field("endpoint", self.endpoint())?;
+        report.serialize_field("endpoint", &crate::redact_endpoint(self.endpoint()))?;
         report.serialize_field("status_code", &self.status_code)?;
         report.end()
     }

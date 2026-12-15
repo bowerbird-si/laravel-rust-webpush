@@ -89,6 +89,9 @@ pub fn unserialize_public_key(bytes: &[u8]) -> Result<PublicKey, WebPushError> {
 }
 
 pub(crate) fn decode_base64(value: &str) -> Result<Zeroizing<Vec<u8>>, base64::DecodeError> {
+    if value.len() > 512 {
+        return Err(base64::DecodeError::InvalidLength(value.len()));
+    }
     let engine = match (
         value.bytes().any(|byte| matches!(byte, b'-' | b'_')),
         value.ends_with('='),
@@ -113,7 +116,10 @@ pub(crate) fn decode_auth_token(
     encoding: ContentEncoding,
 ) -> Result<Zeroizing<Vec<u8>>, WebPushError> {
     let bytes = decode_base64(value).map_err(|_| WebPushError::InvalidAuthToken)?;
-    if bytes.is_empty() || (encoding == ContentEncoding::Aes128Gcm && bytes.len() != 16) {
+    if !match encoding {
+        ContentEncoding::Aes128Gcm => bytes.len() == 16,
+        ContentEncoding::AesGcm => (1..=64).contains(&bytes.len()),
+    } {
         return Err(WebPushError::InvalidAuthToken);
     }
     Ok(bytes)

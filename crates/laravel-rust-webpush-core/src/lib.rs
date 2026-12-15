@@ -28,7 +28,7 @@ pub use encryption::{
     EncryptedPayload, MAX_COMPATIBILITY_PAYLOAD_LENGTH, MAX_PAYLOAD_LENGTH, RECORD_SIZE,
     content_coding_header, encrypt, pad_payload, serialize_public_key, unserialize_public_key,
 };
-pub use endpoint::{ENDPOINT_MAX_LENGTH, EndpointPolicy, extract_audience, is_blocked_ip};
+pub use endpoint::{ENDPOINT_MAX_LENGTH, EndpointPolicy, extract_audience, is_blocked_ip, redact_endpoint};
 pub use error::WebPushError;
 pub use message::{DeclarativeWebPushMessage, MessagePayload, SendOptions, WebPushMessage};
 pub use report::MessageSentReport;

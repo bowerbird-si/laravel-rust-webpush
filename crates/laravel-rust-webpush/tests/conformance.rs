@@ -16,10 +16,10 @@ use laravel::{
     testing::MakesConsoleRequests,
 };
 use laravel_rust_webpush::{
-    AutomaticPadding, DeclarativeWebPushMessage, ENDPOINT_MAX_LENGTH, InMemorySubscriptionStore,
-    MessagePayload, MessageSentReport, NotificationFailed, NotificationSent, PushSubscriptions, Receives,
-    StoredSubscription, SubscriptionStore, WebPush, WebPushChannel, WebPushConfig, WebPushMessage,
-    WebPushServiceProvider, generate_vapid_keys, testing,
+    AutomaticPadding, ContentEncoding, DeclarativeWebPushMessage, DefaultReportHandler, ENDPOINT_MAX_LENGTH,
+    InMemorySubscriptionStore, MessagePayload, MessageSentReport, NotificationFailed, NotificationSent,
+    PushSubscriptions, Receives, ReportHandler, StoredSubscription, SubscriptionStore, VapidConfig, WebPush,
+    WebPushChannel, WebPushConfig, WebPushMessage, WebPushServiceProvider, generate_vapid_keys, testing,
 };
 use laravel_rust_webpush_core::{HttpRequest, HttpResponse, Transport, TransportError};
 use serde_json::{Value, json};
@@ -47,6 +47,10 @@ fn app_builder(base: &Path, provider: WebPushServiceProvider) -> ApplicationBuil
     Application::configure()
         .for_testing(base)
         .with_env("APP_URL", TEST_URL)
+        .with_env(
+            "APP_KEY",
+            laravel::crypt::Encrypter::generate_key(laravel::crypt::Cipher::Aes256Cbc),
+        )
         .with_providers(move |providers| {
             providers.add(provider);
         })
@@ -188,7 +192,13 @@ impl Transport for CaptureTransport {
 }
 
 fn captured_app(transport: CaptureTransport) -> Application {
-    let store = Arc::new(InMemorySubscriptionStore::default());
+    captured_app_with_store(transport, Arc::new(InMemorySubscriptionStore::default()))
+}
+
+fn captured_app_with_store(
+    transport: CaptureTransport,
+    store: Arc<InMemorySubscriptionStore>,
+) -> Application {
     app_builder(
         Path::new(env!("CARGO_MANIFEST_DIR")),
         WebPushServiceProvider::new().with_store(store.clone()),
@@ -450,6 +460,7 @@ async fn vapid_console_show_write_confirm_and_force() -> laravel::Result<()> {
         .assert_successful()
         .assert_output_contains("VAPID_PUBLIC_KEY=")
         .assert_output_contains("VAPID_PRIVATE_KEY=");
+    validate_console_keys(shown.output())?;
     assert!(!path.exists());
     app.command("webpush:vapid")
         .await
@@ -457,6 +468,7 @@ async fn vapid_console_show_write_confirm_and_force() -> laravel::Result<()> {
         .assert_output_contains("VAPID keys set successfully.")
         .assert_output_missing("VAPID_PRIVATE_KEY=");
     let original = std::fs::read_to_string(&path)?;
+    validate_console_keys(&original)?;
     std::fs::write(
         &path,
         format!("# keep\nUNRELATED=\"first\nVAPID_PRIVATE_KEY=still_inside_unrelated\"\n{original}"),
@@ -475,12 +487,21 @@ async fn vapid_console_show_write_confirm_and_force() -> laravel::Result<()> {
     assert!(after != before);
     assert!(after.starts_with("# keep\nUNRELATED=\"first\nVAPID_PRIVATE_KEY=still_inside_unrelated\"\n"));
     app.command("webpush:vapid --force").await.assert_successful();
-    assert!(std::fs::read_to_string(&path)? != after);
+    let forced = std::fs::read_to_string(&path)?;
+    assert!(forced != after);
+    validate_console_keys(&forced)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
     }
+    Ok(())
+}
+
+fn validate_console_keys(source: &str) -> laravel::Result<()> {
+    let keys = dotenvy::from_read_iter(source.as_bytes())
+        .collect::<Result<std::collections::BTreeMap<_, _>, _>>()?;
+    VapidConfig::from_keys(TEST_URL, &keys["VAPID_PUBLIC_KEY"], &keys["VAPID_PRIVATE_KEY"])?;
     Ok(())
 }
 
@@ -505,14 +526,16 @@ async fn fake_is_testing_only() -> laravel::Result<()> {
         .await
 }
 
-#[test]
-fn secrets_are_redacted() {
+#[tokio::test]
+async fn secrets_are_redacted() -> laravel::Result<()> {
     let mut config = WebPushConfig::default();
     config.vapid_private_key = Some("synthetic-private-key".to_owned().into());
     config.vapid_pem_file = Some("synthetic-pem-path".into());
     let subscription = StoredSubscription {
         auth_token: Some(Zeroizing::new("synthetic-auth-secret".into())),
-        endpoint: "https://push.example.com/sub/one".into(),
+        endpoint: "https://push.example.com:8443/private-path?cap=private-query".into(),
+        id: Some(1),
+        generation: Some(1),
         ..StoredSubscription::default()
     };
     let message = MessagePayload::Standard(WebPushMessage::new().body("synthetic-notification"));
@@ -526,16 +549,47 @@ fn secrets_are_redacted() {
         subscription: subscription.clone(),
         message,
     };
-    let shown = format!("{config:?} {subscription:?} {sent:?} {failed:?}");
+    let request = HttpRequest {
+        endpoint: subscription.endpoint.clone(),
+        headers: [
+            ("Authorization".into(), "synthetic-bearer".into()),
+            ("pRoXy-AuThOrIzAtIoN".into(), "synthetic-proxy".into()),
+            ("Crypto-Key".into(), "synthetic-crypto-header".into()),
+        ]
+        .into(),
+        body: Vec::new(),
+    };
+    let shown = format!("{config:?} {subscription:?} {sent:?} {failed:?} {request:?}");
+    let report_json = serde_json::to_value(&sent.report)?;
+    assert_eq!(
+        report_json["endpoint"],
+        "https://push.example.com:8443/[REDACTED]"
+    );
+    assert_eq!(sent.report.endpoint(), subscription.endpoint);
+    let public_json = serde_json::to_value(&subscription)?;
+    assert!(public_json.get("auth_token").is_none());
+    let route = PushSubscriptions::from(subscription);
+    let route_json = test_app(WebPushServiceProvider::new())
+        .scope(async || serde_json::to_value(&route))
+        .await?;
+    assert_eq!(route_json[0].as_object().unwrap().len(), 5);
+    assert!(route_json[0].get("auth_token").is_none());
+    let shown = format!("{shown} {report_json} {public_json} {route_json}");
     assert!(shown.contains("[REDACTED]"));
     for secret in [
         "synthetic-private-key",
         "synthetic-pem-path",
         "synthetic-auth-secret",
         "synthetic-notification",
+        "synthetic-bearer",
+        "synthetic-proxy",
+        "synthetic-crypto-header",
+        "private-path",
+        "private-query",
     ] {
         assert!(!shown.contains(secret));
     }
+    Ok(())
 }
 
 #[tokio::test]
@@ -584,6 +638,394 @@ async fn provider_migrates_named_connection() -> laravel::Result<()> {
                 .has_table("push_subscriptions")
                 .await?
         );
+        Ok(())
+    })
+    .await
+}
+
+fn browser_keys() -> (String, String) {
+    let delivery = fixture(
+        include_str!("../../../conformance/fixtures/delivery.json"),
+        "subscription-create-nested-keys-default",
+    );
+    let keys = &delivery["input"]["keys"];
+    (
+        keys["p256dh"].as_str().unwrap().to_owned(),
+        keys["auth"].as_str().unwrap().to_owned(),
+    )
+}
+
+async fn register(
+    store: &dyn SubscriptionStore,
+    endpoint: &str,
+    owner: &str,
+) -> laravel::Result<StoredSubscription> {
+    let (key, token) = browser_keys();
+    store
+        .upsert_for_subscribable("users", owner, endpoint, Some(&key), Some(&token), None)
+        .await
+}
+
+#[tokio::test]
+async fn serialized_routes_recheck_ownership_and_hydrate_credentials() -> laravel::Result<()> {
+    let store = Arc::new(InMemorySubscriptionStore::default());
+    let transport = CaptureTransport::default();
+    captured_app_with_store(transport.clone(), store.clone())
+        .scope(async || {
+            let events = laravel::event::fake();
+            let endpoints = [
+                "https://push.example.com/transferred?cap=one",
+                "https://push.example.com/unsubscribed?cap=two",
+                "https://push.example.com/active?cap=three",
+                "https://push.example.com/renewed?cap=four",
+            ];
+            let mut rows = Vec::new();
+            for endpoint in endpoints {
+                rows.push(register(store.as_ref(), endpoint, "1").await?);
+            }
+            let recipient = Recipient(PushSubscriptions::from(rows));
+            let queued = serde_json::to_string(&recipient.0)?;
+            let route: PushSubscriptions = serde_json::from_str(&queued)?;
+            assert!(
+                route
+                    .subscriptions()
+                    .iter()
+                    .all(|row| row.auth_token().is_none() && row.public_key.is_none())
+            );
+            let transferred = register(store.as_ref(), endpoints[0], "2").await?;
+            store.delete_for_subscribable("users", "1", endpoints[1]).await?;
+            let renewed = register(store.as_ref(), endpoints[3], "1").await?;
+            notification::to(&recipient)
+                .queue(Notice(standard()))
+                .on_connection("sync")
+                .await?;
+            assert_eq!(events.dispatched::<NotificationSent>().len(), 1);
+            assert_eq!(events.dispatched::<NotificationFailed>().len(), 3);
+            {
+                let requests = transport.0.lock().unwrap();
+                assert_eq!(requests.len(), 1);
+                assert_eq!(requests[0].endpoint, endpoints[2]);
+                assert!(!requests[0].body.is_empty());
+            }
+            let current = store.find_by_endpoint(endpoints[0]).await?.unwrap();
+            assert_eq!(current.id, transferred.id);
+            assert_eq!(current.subscribable_id, "2");
+            assert_eq!(
+                store.find_by_endpoint(endpoints[3]).await?.unwrap().generation,
+                renewed.generation
+            );
+            assert!(store.find_by_endpoint(endpoints[1]).await?.is_none());
+            Ok(())
+        })
+        .await
+}
+
+async fn expiry_checks_revision(store: &dyn SubscriptionStore) -> laravel::Result<()> {
+    let endpoint = "https://push.example.com/expiry";
+    for status in [404, 410] {
+        let original = register(store, endpoint, "1").await?;
+        let renewed = register(store, endpoint, "1").await?;
+        assert_eq!(original.id, renewed.id);
+        assert_eq!(original.updated_at, renewed.updated_at);
+        assert_eq!(
+            renewed.generation,
+            original.generation.map(|generation| generation + 1)
+        );
+        DefaultReportHandler
+            .handle_report(store, &report(endpoint, status), &original, &standard())
+            .await?;
+        assert_eq!(
+            store.find_by_endpoint(endpoint).await?.unwrap().generation,
+            renewed.generation
+        );
+        let transferred = register(store, endpoint, "2").await?;
+        assert_ne!(renewed.id, transferred.id);
+        assert_eq!(transferred.generation, Some(1));
+        DefaultReportHandler
+            .handle_report(store, &report(endpoint, status), &renewed, &standard())
+            .await?;
+        assert_eq!(
+            store.find_by_endpoint(endpoint).await?.unwrap().id,
+            transferred.id
+        );
+        DefaultReportHandler
+            .handle_report(store, &report(endpoint, status), &transferred, &standard())
+            .await?;
+        assert!(store.find_by_endpoint(endpoint).await?.is_none());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn memory_expiry_checks_revision() -> laravel::Result<()> {
+    test_app(WebPushServiceProvider::new())
+        .freeze_time()
+        .scope(async || {
+            let _events = laravel::event::fake();
+            expiry_checks_revision(&InMemorySubscriptionStore::default()).await
+        })
+        .await
+}
+
+#[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
+async fn sqlite_app() -> Application {
+    let app = app_builder(
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+        WebPushServiceProvider::new(),
+    )
+    .with_env("DATABASE_URL", "sqlite::memory:")
+    .create();
+    app.command("migrate --force").await.assert_successful();
+    app
+}
+
+#[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
+#[tokio::test]
+async fn sqlite_expiry_checks_revision() -> laravel::Result<()> {
+    sqlite_app()
+        .await
+        .freeze_time()
+        .scope(async || {
+            let _events = laravel::event::fake();
+            expiry_checks_revision(&*laravel::resolve::<dyn SubscriptionStore>().await?).await
+        })
+        .await
+}
+
+#[tokio::test]
+async fn invalid_subscriptions_are_isolated_by_live_and_fake_delivery() -> laravel::Result<()> {
+    let (key, token) = browser_keys();
+    let valid = StoredSubscription {
+        endpoint: "https://push.example.com/first".into(),
+        public_key: Some(key),
+        auth_token: Some(Zeroizing::new(token)),
+        ..StoredSubscription::default()
+    };
+    let rows = [
+        valid.clone(),
+        StoredSubscription {
+            endpoint: "https://127.0.0.1/blocked".into(),
+            ..valid.clone()
+        },
+        StoredSubscription {
+            endpoint: "https://push.example.com/last".into(),
+            ..valid.clone()
+        },
+        StoredSubscription {
+            endpoint: "https://push.example.com/no-key".into(),
+            public_key: None,
+            ..valid
+        },
+    ];
+    for use_fake in [false, true] {
+        let transport = CaptureTransport::default();
+        captured_app(transport.clone())
+            .scope(async || {
+                let events = laravel::event::fake();
+                let fake = if use_fake {
+                    Some(testing::fake().await?)
+                } else {
+                    None
+                };
+                let reports = laravel::resolve::<WebPush>()
+                    .await?
+                    .send_to_subscriptions(&rows, &standard())
+                    .await?;
+                assert_eq!(
+                    reports
+                        .iter()
+                        .map(MessageSentReport::is_success)
+                        .collect::<Vec<_>>(),
+                    [true, false, true, false]
+                );
+                assert_eq!(
+                    reports
+                        .iter()
+                        .map(MessageSentReport::endpoint)
+                        .collect::<Vec<_>>(),
+                    rows.iter().map(|row| row.endpoint.as_str()).collect::<Vec<_>>()
+                );
+                assert_eq!(
+                    reports[3].reason(),
+                    laravel_rust_webpush::WebPushError::MissingEncryptionKeys.to_string()
+                );
+                assert_eq!(events.dispatched::<NotificationSent>().len(), 2);
+                assert_eq!(events.dispatched::<NotificationFailed>().len(), 2);
+                if let Some(fake) = fake {
+                    fake.assert_sent_times(2);
+                    assert!(transport.0.lock().unwrap().is_empty());
+                } else {
+                    assert_eq!(transport.0.lock().unwrap().len(), 2);
+                }
+                Ok::<(), laravel::Error>(())
+            })
+            .await?;
+    }
+    Ok(())
+}
+
+async fn invalid_registration_preserves_existing_row(store: &dyn SubscriptionStore) -> laravel::Result<()> {
+    let endpoint = "https://push.example.com/existing";
+    let original = register(store, endpoint, "1").await?;
+    let oversized_legacy_token = "A".repeat(88);
+    for (url, key, token, encoding) in [
+        ("http://push.example.com/cleartext", None, None, None),
+        (endpoint, Some("bad-key"), None, None),
+        (endpoint, None, Some("not a token"), None),
+        (endpoint, None, Some("AA"), None),
+        (
+            endpoint,
+            None,
+            Some(oversized_legacy_token.as_str()),
+            Some(ContentEncoding::AesGcm),
+        ),
+    ] {
+        assert!(
+            store
+                .upsert_for_subscribable("users", "2", url, key, token, encoding)
+                .await
+                .is_err()
+        );
+    }
+    let current = store.find_by_endpoint(endpoint).await?.unwrap();
+    assert_eq!(current.id, original.id);
+    assert_eq!(current.generation, original.generation);
+    assert_eq!(current.subscribable_id, "1");
+    assert_eq!(current.auth_token(), original.auth_token());
+    Ok(())
+}
+
+#[tokio::test]
+async fn memory_validates_registration_before_transfer() -> laravel::Result<()> {
+    test_app(WebPushServiceProvider::new())
+        .scope(async || {
+            invalid_registration_preserves_existing_row(&InMemorySubscriptionStore::default()).await
+        })
+        .await
+}
+
+#[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
+#[tokio::test]
+async fn sqlite_validates_encrypts_and_isolates_bad_rows() -> laravel::Result<()> {
+    use laravel::db::{self, col, values};
+
+    sqlite_app()
+        .await
+        .scope(async || {
+            let events = laravel::event::fake();
+            let store: Arc<dyn SubscriptionStore> = laravel::resolve::<dyn SubscriptionStore>().await?.into();
+            invalid_registration_preserves_existing_row(store.as_ref()).await?;
+            let (_, token) = browser_keys();
+            let table = db::default_connection()?.table("push_subscriptions");
+            let endpoints = [
+                "https://push.example.com/encrypted",
+                "https://push.example.com/unknown-encoding",
+                "https://push.example.com/tampered",
+                "https://push.example.com/legacy",
+            ];
+            for endpoint in endpoints {
+                register(store.as_ref(), endpoint, "3").await?;
+            }
+            let encrypted = table
+                .clone()
+                .filter(col("endpoint").eq(endpoints[0]))
+                .select(["auth_token"])
+                .first::<(String,)>()
+                .await?
+                .unwrap()
+                .0;
+            assert!(encrypted.starts_with("enc:v1:"));
+            assert!(!encrypted.contains(&token));
+            assert_eq!(
+                store.find_by_endpoint(endpoints[0]).await?.unwrap().auth_token(),
+                Some(token.as_str())
+            );
+            table
+                .clone()
+                .filter(col("endpoint").eq(endpoints[1]))
+                .update(values! { "content_encoding": "unknown" })
+                .await?;
+            table
+                .clone()
+                .filter(col("endpoint").eq(endpoints[2]))
+                .update(values! { "auth_token": "enc:v1:tampered" })
+                .await?;
+            table
+                .clone()
+                .filter(col("endpoint").eq(endpoints[3]))
+                .update(values! { "auth_token": token.as_str() })
+                .await?;
+            let duplicate = table
+                .insert(values! {
+                    "endpoint": endpoints[0], "subscribable_type": "users", "subscribable_id": "different",
+                })
+                .await
+                .unwrap_err();
+            assert!(db::is_unique_violation(&duplicate));
+
+            let rows = store.for_subscribable("users", "3").await?;
+            assert_eq!(rows.len(), 4);
+            assert!(rows[1].invalid_reason.is_some());
+            assert!(rows[2].invalid_reason.is_some());
+            assert!(rows[2].auth_token().is_none());
+            assert_eq!(rows[3].auth_token(), Some(token.as_str()));
+            let transport = CaptureTransport::default();
+            let service = WebPush::from_config(&WebPushConfig::default(), None, None, store.clone())?
+                .with_transport(transport.clone());
+            let reports = service.send_to_subscriptions(&rows, &standard()).await?;
+            assert_eq!(
+                reports
+                    .iter()
+                    .map(MessageSentReport::is_success)
+                    .collect::<Vec<_>>(),
+                [true, false, false, true]
+            );
+            assert_eq!(
+                reports
+                    .iter()
+                    .map(MessageSentReport::endpoint)
+                    .collect::<Vec<_>>(),
+                endpoints
+            );
+            assert_eq!(transport.0.lock().unwrap().len(), 2);
+            assert_eq!(events.dispatched::<NotificationFailed>().len(), 2);
+            let refreshed = register(store.as_ref(), endpoints[3], "3").await?;
+            assert_eq!(refreshed.id, rows[3].id);
+            let migrated = table
+                .filter(col("endpoint").eq(endpoints[3]))
+                .select(["auth_token"])
+                .first::<(String,)>()
+                .await?
+                .unwrap()
+                .0;
+            assert!(migrated.starts_with("enc:v1:"));
+            Ok(())
+        })
+        .await
+}
+
+#[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
+#[tokio::test]
+async fn sqlite_rejects_token_writes_without_an_app_key() -> laravel::Result<()> {
+    let app = app_builder(
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+        WebPushServiceProvider::new(),
+    )
+    .with_env("DATABASE_URL", "sqlite::memory:")
+    .with_config(|config, _| config.app.key = None)
+    .create();
+    app.command("migrate --force").await.assert_successful();
+    app.scope(async || {
+        let store = laravel::resolve::<dyn SubscriptionStore>().await?;
+        let endpoint = "https://push.example.com/no-app-key";
+        let original = store
+            .upsert_for_subscribable("users", "1", endpoint, None, None, None)
+            .await?;
+        assert!(register(&*store, endpoint, "2").await.is_err());
+        let current = store.find_by_endpoint(endpoint).await?.unwrap();
+        assert_eq!(current.id, original.id);
+        assert_eq!(current.generation, original.generation);
+        assert!(current.auth_token().is_none());
         Ok(())
     })
     .await

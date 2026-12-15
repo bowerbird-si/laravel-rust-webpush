@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, future::Future, pin::Pin, sync::Mutex};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{ContentEncoding, ENDPOINT_MAX_LENGTH, Subscription, WebPushError};
+use crate::{ContentEncoding, Subscription, WebPushError};
 
 /// A persisted PHP PushSubscription row.
 ///
@@ -15,16 +15,19 @@ use crate::{ContentEncoding, ENDPOINT_MAX_LENGTH, Subscription, WebPushError};
 pub struct StoredSubscription {
     /// Database identity, if persisted.
     pub id: Option<i64>,
+    /// Revision of the persisted subscription, incremented on renewal.
+    pub generation: Option<i64>,
     /// PHP's polymorphic owner type.
     pub subscribable_type: String,
     /// PHP's polymorphic owner ID.
     pub subscribable_id: String,
     /// The browser-provided push endpoint.
+    #[serde(serialize_with = "serialize_redacted_endpoint")]
     pub endpoint: String,
     /// The browser's public encryption key.
     pub public_key: Option<String>,
     /// The browser's redacted authentication secret.
-    #[serde(with = "auth_token")]
+    #[serde(default, skip_serializing, deserialize_with = "auth_token::deserialize")]
     pub auth_token: Option<Zeroizing<String>>,
     /// The negotiated encoding; older rows can omit it.
     pub content_encoding: Option<ContentEncoding>,
@@ -32,6 +35,9 @@ pub struct StoredSubscription {
     pub created_at: Option<String>,
     /// When the row was last updated.
     pub updated_at: Option<String>,
+    /// A safe description of why a stored subscription could not be hydrated.
+    #[serde(skip)]
+    pub invalid_reason: Option<String>,
 }
 
 impl fmt::Debug for StoredSubscription {
@@ -40,7 +46,12 @@ impl fmt::Debug for StoredSubscription {
             .field("id", &self.id)
             .field("subscribable_type", &self.subscribable_type)
             .field("subscribable_id", &self.subscribable_id)
-            .field("endpoint", &self.endpoint)
+            .field(
+                "endpoint",
+                &laravel_rust_webpush_core::redact_endpoint(&self.endpoint),
+            )
+            .field("generation", &self.generation)
+            .field("invalid", &self.invalid_reason.is_some())
             .field("public_key", &self.public_key)
             .field("auth_token", &self.auth_token.as_ref().map(|_| "[REDACTED]"))
             .field("content_encoding", &self.content_encoding)
@@ -54,6 +65,9 @@ impl StoredSubscription {
     /// Convert a stored row as PHP's WebPushChannel::send does, including the
     /// legacy null encoding fallback. Invalid endpoints or keys return an error.
     pub fn to_core_subscription(&self) -> Result<Subscription, WebPushError> {
+        if self.invalid_reason.is_some() {
+            return Err(WebPushError::InvalidSubscription);
+        }
         Subscription::new(
             &self.endpoint,
             self.public_key.clone(),
@@ -65,6 +79,17 @@ impl StoredSubscription {
     /// Borrow the PHP model's auth_token for encryption.
     pub fn auth_token(&self) -> Option<&str> {
         self.auth_token.as_ref().map(|value| value.as_str())
+    }
+
+    pub(crate) fn is_persisted(&self) -> bool {
+        self.id.is_some() || self.generation.is_some()
+    }
+
+    pub(crate) fn matches_revision(&self, other: &Self) -> bool {
+        self.endpoint == other.endpoint
+            && self.belongs_to(&other.subscribable_type, &other.subscribable_id)
+            && self.id == other.id
+            && self.generation == other.generation
     }
 
     fn belongs_to(&self, owner_type: &str, owner_id: &str) -> bool {
@@ -165,17 +190,23 @@ pub trait SubscriptionStore: Send + Sync {
 
     /// Delete an expired endpoint as in PHP's ReportHandler.
     fn delete_by_endpoint<'a>(&'a self, endpoint: &'a str) -> StoreFuture<'a, bool>;
+
+    /// Atomically delete an expired subscription only if its owner and revision match.
+    fn delete_if_matches<'a>(&'a self, subscription: &'a StoredSubscription) -> StoreFuture<'a, bool>;
 }
 
-fn validate_endpoint(endpoint: &str) -> laravel::Result<()> {
-    if endpoint.is_empty()
-        || endpoint.len() > ENDPOINT_MAX_LENGTH
-        || !endpoint.bytes().all(|byte| byte.is_ascii_graphic())
-    {
-        return Err(laravel::Error::msg(
-            "push endpoint must be nonempty printable ASCII without spaces and at most 1024 bytes",
-        ));
-    }
+fn validate_registration(
+    endpoint: &str,
+    public_key: Option<&str>,
+    auth_token: Option<&str>,
+    encoding: Option<ContentEncoding>,
+) -> laravel::Result<()> {
+    Subscription::new(
+        endpoint,
+        public_key.map(str::to_owned),
+        auth_token.map(str::to_owned),
+        Some(encoding.unwrap_or(ContentEncoding::Aes128Gcm)),
+    )?;
     Ok(())
 }
 
@@ -235,21 +266,24 @@ impl SubscriptionStore for InMemorySubscriptionStore {
         content_encoding: Option<ContentEncoding>,
     ) -> StoreFuture<'a, StoredSubscription> {
         Box::pin(async move {
-            validate_endpoint(endpoint)?;
+            validate_registration(endpoint, public_key, auth_token, content_encoding)?;
             let mut rows = self.rows()?;
             let old = rows
                 .subscriptions
                 .get(endpoint)
                 .filter(|row| row.belongs_to(kind, owner));
             let now = laravel::now().timestamp().to_string();
-            let (id, created_at) = if let Some(old) = old {
-                (old.id, old.created_at.clone())
+            let (id, generation, created_at) = if let Some(old) = old {
+                let generation = next_generation(old.generation.unwrap_or_default())?;
+                (old.id, generation, old.created_at.clone())
             } else {
-                rows.last_id += 1;
-                (Some(rows.last_id), Some(now.clone()))
+                rows.last_id = next_generation(rows.last_id)?;
+                (Some(rows.last_id), 1, Some(now.clone()))
             };
             let row = StoredSubscription {
                 id,
+                generation: Some(generation),
+                invalid_reason: None,
                 subscribable_type: kind.to_owned(),
                 subscribable_id: owner.to_owned(),
                 endpoint: endpoint.to_owned(),
@@ -283,6 +317,20 @@ impl SubscriptionStore for InMemorySubscriptionStore {
         })
     }
 
+    fn delete_if_matches<'a>(&'a self, subscription: &'a StoredSubscription) -> StoreFuture<'a, bool> {
+        Box::pin(async move {
+            let mut rows = self.rows()?;
+            if !rows
+                .subscriptions
+                .get(&subscription.endpoint)
+                .is_some_and(|row| row.matches_revision(subscription))
+            {
+                return Ok(false);
+            }
+            Ok(rows.subscriptions.remove(&subscription.endpoint).is_some())
+        })
+    }
+
     fn delete_by_endpoint<'a>(&'a self, endpoint: &'a str) -> StoreFuture<'a, bool> {
         Box::pin(async move { Ok(self.rows()?.subscriptions.remove(endpoint).is_some()) })
     }
@@ -293,16 +341,19 @@ mod database;
 #[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
 pub use database::{DatabaseSubscriptionStore, migrations};
 
-mod auth_token {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use zeroize::Zeroizing;
+fn next_generation(value: i64) -> laravel::Result<i64> {
+    value
+        .checked_add(1)
+        .ok_or_else(|| laravel::Error::msg("push subscription revision overflow"))
+}
 
-    pub(super) fn serialize<S: Serializer>(
-        value: &Option<Zeroizing<String>>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        value.as_ref().map(|value| value.as_str()).serialize(serializer)
-    }
+fn serialize_redacted_endpoint<S: serde::Serializer>(value: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&laravel_rust_webpush_core::redact_endpoint(value))
+}
+
+mod auth_token {
+    use serde::{Deserialize, Deserializer};
+    use zeroize::Zeroizing;
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,

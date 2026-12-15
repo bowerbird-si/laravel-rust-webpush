@@ -10,7 +10,7 @@ use laravel_rust_webpush_core::{HttpRequest, HttpResponse, ReqwestTransport, Tra
 
 use crate::{
     AutomaticPadding, DefaultReportHandler, EndpointPolicy, MessagePayload, MessageSentReport, ReportHandler,
-    StoredSubscription, SubscriptionStore, VapidConfig, WebPushClient, WebPushConfig,
+    StoredSubscription, SubscriptionStore, VapidConfig, WebPushClient, WebPushConfig, WebPushError,
     channel::checked_payload, testing::WebPushFake,
 };
 
@@ -26,14 +26,17 @@ impl<T: Transport + Send> SharedTransport for T {
     }
 }
 
-struct TransportRef<'a>(&'a dyn SharedTransport);
+struct TransportRef<'a> {
+    transport: &'a dyn SharedTransport,
+    fake: Option<&'a WebPushFake>,
+}
 
 impl Transport for TransportRef<'_> {
-    fn send(
-        &self,
-        request: HttpRequest,
-    ) -> impl Future<Output = Result<HttpResponse, TransportError>> + Send {
-        self.0.send(request)
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+        match self.fake {
+            Some(fake) => fake.respond(&request.endpoint),
+            None => self.transport.send(request).await,
+        }
     }
 }
 
@@ -95,34 +98,54 @@ impl WebPush {
         }
 
         let payload = checked_payload(message)?;
-        let reports = if let Some(fake) = self.fake.get() {
-            fake.record(subscriptions, message)?
-        } else {
-            let mut client = WebPushClient::new(TransportRef(self.transport.as_ref()))
-                .with_endpoint_policy(EndpointPolicy::strict())
-                .with_reuse_vapid_headers(true)
-                .with_automatic_padding(self.padding)?;
-            if let Some(vapid) = &self.vapid {
-                client = client.with_vapid(vapid.clone());
-            }
-            for subscription in subscriptions {
-                client.queue_notification(
-                    subscription.to_core_subscription()?,
-                    Some(payload.as_bytes()),
-                    message.options().clone(),
-                )?;
-            }
-            client.flush(None).await?
-        };
+        let fake = self.fake.get();
+        let mut client = WebPushClient::new(TransportRef {
+            transport: self.transport.as_ref(),
+            fake,
+        })
+        .with_automatic_padding(self.padding)?;
+        if let Some(vapid) = &self.vapid {
+            client = client.with_vapid(vapid.clone());
+        }
 
-        // Flush and the fake both preserve route order, even for duplicate endpoints.
+        let mut reports = Vec::with_capacity(subscriptions.len());
         let mut result = Ok(());
-        for (report, subscription) in reports.iter().zip(subscriptions) {
+        for routed in subscriptions {
+            let current = if routed.is_persisted() {
+                self.store
+                    .find_by_endpoint(&routed.endpoint)
+                    .await?
+                    .filter(|row| row.matches_revision(routed))
+            } else {
+                Some(routed.clone())
+            };
+            let outcome = match &current {
+                Some(subscription) => match subscription.to_core_subscription() {
+                    Ok(subscription) => {
+                        client
+                            .send_one_notification(
+                                subscription,
+                                Some(payload.as_bytes()),
+                                message.options().clone(),
+                            )
+                            .await
+                    }
+                    Err(error) => Err(error),
+                },
+                None => Err(WebPushError::StaleSubscription),
+            };
+            let subscription = current.as_ref().unwrap_or(routed);
+            let report = outcome
+                .unwrap_or_else(|error| MessageSentReport::preparation_failed(&subscription.endpoint, error));
+            if let (Some(fake), Some(status_code)) = (fake, report.status_code()) {
+                result = result.and(fake.record(subscription, message, status_code));
+            }
             let handled = self
                 .handler
-                .handle_report(self.store.as_ref(), report, subscription, message)
+                .handle_report(self.store.as_ref(), &report, subscription, message)
                 .await;
             result = result.and(handled);
+            reports.push(report);
         }
         result?;
         Ok(reports)

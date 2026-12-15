@@ -6,7 +6,7 @@ Complete recipes for sending standard and declarative Web Push notifications, ma
 
 **Goal:** Deliver a classic Service Worker notification to all subscriptions belonging to a user.
 
-Implement `Receives<WebPushChannel>` on your notifiable type and `ToChannel<WebPushChannel, User>` on your notification. Each send encrypts per subscription, attaches VAPID headers (reused per origin during the flush), and dispatches events for every outcome.
+Implement `Receives<WebPushChannel>` on your notifiable type and `ToChannel<WebPushChannel, User>` on your notification. Each send encrypts per subscription, attaches VAPID headers, and dispatches events in route order.
 
 ```rust
 use laravel::notification::{self, Notification, Receives, ToChannel};
@@ -33,14 +33,14 @@ impl Notification<User> for OrderShipped {
 }
 
 impl ToChannel<WebPushChannel, User> for OrderShipped {
-    fn message(&self, _notifiable: &User) -> laravel::Result<MessagePayload> {
+    fn message(&self, _notifiable: &User) -> laravel::Result<impl Into<MessagePayload>> {
         Ok(MessagePayload::Standard(
             WebPushMessage::new()
                 .title("Order shipped")
                 .body(format!("Order #{} is on its way.", self.order_number))
                 .icon("/icons/box.png")
                 .tag(format!("order-{}", self.order_number))
-                .action("Track", "track_order")
+                .action("Track", "track_order", None)
                 .data(serde_json::json!({ "order_number": self.order_number })),
         ))
     }
@@ -65,11 +65,13 @@ If `user.subscriptions` is empty, `WebPushChannel` returns `Ok(())` without encr
 use laravel_rust_webpush::{DeclarativeWebPushMessage, MessagePayload, SendOptions, Urgency};
 
 fn build_declarative() -> laravel::Result<MessagePayload> {
-    let options = SendOptions::new()
-        .content_type("application/json")
-        .ttl(3600)
-        .urgency(Urgency::High)
-        .topic("alerts");
+    let options = SendOptions {
+        content_type: Some("application/json".into()),
+        ttl: Some(3600),
+        urgency: Some(Urgency::High),
+        topic: Some("alerts".into()),
+        ..SendOptions::default()
+    };
 
     let message = DeclarativeWebPushMessage::new()
         .title("Security alert")
@@ -77,8 +79,8 @@ fn build_declarative() -> laravel::Result<MessagePayload> {
         .body("A new browser signed in.")
         .mutable(false)
         .require_interaction(true)
-        .action("Review", "review", "https://example.com/account/sessions")
-        .options(options);
+        .action("Review", "review", "https://example.com/account/sessions", None)
+        .with_options(options);
 
     let payload = MessagePayload::Declarative(message);
     let _json = payload.to_json()?;
@@ -86,7 +88,7 @@ fn build_declarative() -> laravel::Result<MessagePayload> {
 }
 ```
 
-`WebPushChannel::check()` rejects missing or blank `title`/`navigate` fields and payloads exceeding 4078 octets before a notification is queued or transmitted.
+`WebPushChannel::check()` rejects missing or blank `title`/`navigate` fields and payloads exceeding 4,078 bytes before a notification is queued or transmitted. For a service that accepts 4,096-byte HTTP bodies, keep unpadded `aes128gcm` plaintext to 3,993 bytes or less. See [RFC 8291 §4](https://www.rfc-editor.org/rfc/rfc8291.html#section-4).
 
 ## Store, update, and transfer browser subscriptions
 
@@ -97,7 +99,6 @@ Implement `Subscribable` on your user type and call the `HasPushSubscriptions` e
 ```rust
 use laravel_rust_webpush::{
     ContentEncoding, HasPushSubscriptions, InMemorySubscriptionStore, Subscribable,
-    SubscriptionStore,
 };
 
 struct Account {
@@ -146,7 +147,7 @@ When a different `Subscribable` saves an endpoint that already belongs to anothe
 
 **Goal:** Record metrics or log failures when push services accept or reject notifications.
 
-`DefaultReportHandler` deletes subscriptions automatically when a push service returns HTTP `404` or `410`, then dispatches `NotificationFailed`. Non-expiry errors (`429`, `5xx`, transport errors) keep the subscription and still dispatch `NotificationFailed`.
+`DefaultReportHandler` deletes the matching subscription revision when a push service returns HTTP `404` or `410`, then dispatches `NotificationFailed`. Non-expiry errors (`429`, `5xx`, transport errors) keep the subscription and still dispatch `NotificationFailed`.
 
 ```rust
 use laravel::event::{Event, listener};
@@ -154,7 +155,7 @@ use laravel_rust_webpush::{NotificationFailed, NotificationSent};
 
 #[listener]
 async fn on_push_sent(event: Event<NotificationSent>) -> laravel::Result<()> {
-    let _endpoint = event.report.endpoint();
+    let _endpoint = laravel_rust_webpush_core::redact_endpoint(event.report.endpoint());
     let _status = event.report.status_code();
     Ok(())
 }
@@ -162,7 +163,7 @@ async fn on_push_sent(event: Event<NotificationSent>) -> laravel::Result<()> {
 #[listener]
 async fn on_push_failed(event: Event<NotificationFailed>) -> laravel::Result<()> {
     if event.report.is_subscription_expired() {
-        // DefaultReportHandler already deleted this subscription from the store.
+        // Record an expiry. A concurrent renewal or transfer survives cleanup.
     }
     Ok(())
 }
@@ -208,7 +209,7 @@ use laravel_rust_webpush_core::{
     generate_vapid_keys,
 };
 
-async fn send_standalone() -> Result<(), laravel_rust_webpush_core::WebPushError> {
+async fn send_standalone() -> Result<(), Box<dyn std::error::Error>> {
     let keys = generate_vapid_keys()?;
     let vapid = VapidConfig::from_keys(
         "https://example.com",
@@ -230,7 +231,9 @@ async fn send_standalone() -> Result<(), laravel_rust_webpush_core::WebPushError
 
     let payload = WebPushMessage::new().title("Standalone").to_json()?;
     client.queue_notification(subscription, Some(payload.as_bytes()), Default::default())?;
-    let _pending = client.count_pending_notifications();
+    for report in client.flush(None).await? {
+        println!("{report:?}");
+    }
     Ok(())
 }
 ```

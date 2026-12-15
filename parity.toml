@@ -58,8 +58,9 @@ tests = [
 [[ability]]
 id = "encryption.pad_aesgcm"
 upstream = "Minishlink\\WebPush\\Encryption::padPayload() for ContentEncoding::aesgcm (legacy draft-03)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Legacy aesgcm clamps padding to zero when plaintext exceeds the padding target, preventing unsigned wraparound."
 tests = [
   "crates/laravel-rust-webpush-core/tests/conformance.rs::php_padding_and_key_serialization",
   "crates/laravel-rust-webpush-core/tests/conformance.rs::rejects_invalid_keys_options_and_expiration",
@@ -91,9 +92,11 @@ tests = [
 [[ability]]
 id = "encryption.aesgcm"
 upstream = "Minishlink\\WebPush\\Encryption::encrypt() / deterministicEncrypt() for legacy aesgcm"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Legacy aesgcm limits decoded auth tokens to 1 through 64 bytes and rejects oversized base64 input before allocating."
 tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::legacy_auth_token_length_and_base64_bounds",
   "crates/laravel-rust-webpush-core/tests/support/deterministic.rs::php_deterministic_encryption",
   "conformance/fixtures/encryption.json#encrypt-aesgcm-padded-64",
 ]
@@ -125,8 +128,9 @@ tests = [
 [[ability]]
 id = "vapid.validate_keys"
 upstream = "Minishlink\\WebPush\\VAPID::validate() for subject, base64url/base64 public key (65 bytes) and private key (32 bytes)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "VAPID credentials require an RFC 8292 mailto or HTTPS subject and matching public and private keys."
 tests = [
   "crates/laravel-rust-webpush-core/tests/conformance.rs::php_vapid_credentials",
   "crates/laravel-rust-webpush-core/tests/conformance.rs::rejects_invalid_keys_options_and_expiration",
@@ -215,7 +219,7 @@ id = "delivery.endpoint_validation"
 upstream = "Push endpoint URL validation and SSRF protection before HTTP delivery"
 status = "diverged"
 core = true
-reason = "The strict endpoint policy requires HTTPS and rejects local and special-purpose IPs in URLs and DNS results. The HTTP transport also disables redirects. This closes SSRF paths and classifies only 2xx responses as successful."
+reason = "The strict endpoint policy requires HTTPS and rejects local and special-purpose IPs in URLs and DNS results. The HTTP transport also disables redirects."
 tests = [
   "crates/laravel-rust-webpush-core/tests/conformance.rs::endpoint_validation_blocks_ssrf",
   "crates/laravel-rust-webpush-core/tests/conformance.rs::reqwest_loopback_caps_response_and_disables_redirects",
@@ -224,9 +228,11 @@ tests = [
 [[ability]]
 id = "delivery.queue_and_flush"
 upstream = "Minishlink\\WebPush\\WebPush::queueNotification(), countPendingNotifications(), sendOneNotification() and flush(?batchSize)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "VAPID credentials apply to the client rather than each notification. Immediate delivery leaves unrelated notifications in the queue."
 tests = [
+  "crates/laravel-rust-webpush-core/tests/conformance.rs::send_one_leaves_the_queue_pending",
   "crates/laravel-rust-webpush-core/tests/conformance.rs::php_queue_limits_batching_and_header_reuse",
   "crates/laravel-rust-webpush-core/tests/conformance.rs::php_delivery_requests",
   "conformance/fixtures/delivery.json#delivery-batch-queue-and-vapid-reuse",
@@ -254,8 +260,9 @@ tests = [
 [[ability]]
 id = "report.status_and_expiry"
 upstream = "Minishlink\\WebPush\\MessageSentReport (isSuccess, isSubscriptionExpired on 404/410, reason, endpoint, response content, JSON serialization)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Only 2xx responses count as success. JSON exposes status_code and a redacted endpoint, and omits the raw request, response and payload."
 tests = [
   "crates/laravel-rust-webpush-core/tests/conformance.rs::php_report_classification",
   "crates/laravel-rust-webpush-core/tests/conformance.rs::reqwest_loopback_caps_response_and_disables_redirects",
@@ -314,8 +321,9 @@ tests = [
 [[ability]]
 id = "config.vapid"
 upstream = "config('webpush.vapid.*') (VAPID_SUBJECT with APP_URL fallback, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_PEM_FILE)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "PEM-only credentials work without a configured key pair. The provider rejects missing VAPID credentials during production boot."
 tests = [
   "crates/laravel-rust-webpush/tests/conformance.rs::provider_boot_validation",
   "conformance/fixtures/channel.json#config-webpush-defaults",
@@ -324,9 +332,11 @@ tests = [
 [[ability]]
 id = "config.storage_and_client"
 upstream = "config('webpush.table_name', 'database_connection', 'automatic_padding', 'client_options', 'model')"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Storage inherits the application default DB connection. WEBPUSH_TIMEOUT replaces arbitrary Guzzle client_options."
 tests = [
+  "crates/laravel-rust-webpush/tests/conformance.rs::provider_migrates_named_connection",
   "crates/laravel-rust-webpush/tests/conformance.rs::config_defaults",
   "conformance/fixtures/channel.json#config-webpush-defaults",
 ]
@@ -334,9 +344,12 @@ tests = [
 [[ability]]
 id = "channel.send"
 upstream = "NotificationChannels\\WebPush\\WebPushChannel::send() routing subscriptions, defaulting null content_encoding to aes128gcm, and flushing"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Persisted queue routes omit browser credentials, encrypt the endpoint, and recheck identity, owner and generation before delivery. Invalid rows fail individually in route order."
 tests = [
+  "crates/laravel-rust-webpush/tests/conformance.rs::serialized_routes_recheck_ownership_and_hydrate_credentials",
+  "crates/laravel-rust-webpush/tests/conformance.rs::invalid_subscriptions_are_isolated_by_live_and_fake_delivery",
   "crates/laravel-rust-webpush/tests/conformance.rs::channel_empty_subscriptions",
   "crates/laravel-rust-webpush/tests/conformance.rs::channel_mixed_outcomes_and_expiry",
   "crates/laravel-rust-webpush/tests/conformance.rs::channel_declarative_notification",
@@ -348,9 +361,12 @@ tests = [
 [[ability]]
 id = "channel.report_handler"
 upstream = "NotificationChannels\\WebPush\\ReportHandler::handleReport() dispatching NotificationSent/NotificationFailed and deleting expired (404/410) subscriptions"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Expiry cleanup atomically deletes only the matching subscription identity, owner and generation."
 tests = [
+  "crates/laravel-rust-webpush/tests/conformance.rs::memory_expiry_checks_revision",
+  "crates/laravel-rust-webpush/tests/conformance.rs::sqlite_expiry_checks_revision",
   "crates/laravel-rust-webpush/tests/conformance.rs::channel_mixed_outcomes_and_expiry",
   "conformance/fixtures/channel.json#channel-send-mixed-outcomes-and-expiry",
 ]
@@ -358,9 +374,13 @@ tests = [
 [[ability]]
 id = "storage.subscriptions"
 upstream = "NotificationChannels\\WebPush\\PushSubscription and HasPushSubscriptions (pushSubscriptions, updatePushSubscription, ownsPushSubscription, deletePushSubscription, findByEndpoint)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Registration validates URLs and credentials before mutation. SQL stores auth tokens using authenticated application-key encryption and isolates corrupt rows."
 tests = [
+  "crates/laravel-rust-webpush/tests/conformance.rs::memory_validates_registration_before_transfer",
+  "crates/laravel-rust-webpush/tests/conformance.rs::sqlite_validates_encrypts_and_isolates_bad_rows",
+  "crates/laravel-rust-webpush/tests/conformance.rs::sqlite_rejects_token_writes_without_an_app_key",
   "crates/laravel-rust-webpush/tests/conformance.rs::sqlite_subscription_lifecycle",
   "conformance/fixtures/channel.json#storage-subscription-lifecycle",
 ]
@@ -368,9 +388,11 @@ tests = [
 [[ability]]
 id = "storage.migrations"
 upstream = "Bundled push_subscriptions migration (polymorphic subscribable, unique 1024-char ASCII endpoint, keys, content_encoding, timestamps)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "A single bundled migration creates a unique 1024-character endpoint, binary collations on MySQL and MariaDB, a generation column and a text column for encrypted auth tokens. PHP uses a separate 500-to-1024 upgrade migration."
 tests = [
+  "crates/laravel-rust-webpush/tests/conformance.rs::sqlite_validates_encrypts_and_isolates_bad_rows",
   "crates/laravel-rust-webpush/tests/conformance.rs::sqlite_subscription_lifecycle",
   "conformance/fixtures/channel.json#storage-subscription-lifecycle",
 ]

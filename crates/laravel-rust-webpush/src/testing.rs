@@ -6,9 +6,9 @@ use std::{
 };
 
 use laravel::config::app::Environment;
-use laravel_rust_webpush_core::HttpResponse;
+use laravel_rust_webpush_core::{HttpResponse, TransportError};
 
-use crate::{MessagePayload, MessageSentReport, StoredSubscription, WebPush};
+use crate::{MessagePayload, StoredSubscription, WebPush};
 
 /// Install an HTTP-free sender in an application with APP_ENV=testing.
 ///
@@ -82,36 +82,29 @@ impl WebPushFake {
         self.assert_sent_times(0);
     }
 
+    pub(crate) fn respond(&self, endpoint: &str) -> Result<HttpResponse, TransportError> {
+        let record = self.0.lock().map_err(|_| TransportError::Request)?;
+        Ok(HttpResponse {
+            status_code: record.statuses.get(endpoint).copied().unwrap_or(201),
+            body: Vec::new(),
+        })
+    }
+
     pub(crate) fn record(
         &self,
-        subscriptions: &[StoredSubscription],
+        subscription: &StoredSubscription,
         message: &MessagePayload,
-    ) -> laravel::Result<Vec<MessageSentReport>> {
-        let mut record = self
-            .0
+        status_code: u16,
+    ) -> laravel::Result<()> {
+        self.0
             .lock()
-            .map_err(|_| laravel::Error::msg("Web Push fake lock failed"))?;
-        Ok(subscriptions
-            .iter()
-            .map(|subscription| {
-                let status_code = record
-                    .statuses
-                    .get(&subscription.endpoint)
-                    .copied()
-                    .unwrap_or(201);
-                record.sent.push(SentPush {
-                    subscription: subscription.clone(),
-                    message: message.clone(),
-                    status_code,
-                });
-                MessageSentReport::from_response(
-                    &subscription.endpoint,
-                    Ok(HttpResponse {
-                        status_code,
-                        body: Vec::new(),
-                    }),
-                )
-            })
-            .collect())
+            .map_err(|_| laravel::Error::msg("Web Push fake lock failed"))?
+            .sent
+            .push(SentPush {
+                subscription: subscription.clone(),
+                message: message.clone(),
+                status_code,
+            });
+        Ok(())
     }
 }

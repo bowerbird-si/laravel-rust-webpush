@@ -4,8 +4,10 @@ use laravel::{
 };
 use zeroize::Zeroizing;
 
-use super::{StoreFuture, StoredSubscription, SubscriptionStore, validate_endpoint};
+use super::{StoreFuture, StoredSubscription, SubscriptionStore, validate_registration};
 use crate::{ConfigError, ContentEncoding, WebPushConfig};
+
+const ENCRYPTED_PREFIX: &str = "enc:v1:";
 
 laravel::db::migrations!(fn bundled_migrations = "database/migrations");
 
@@ -53,14 +55,39 @@ impl DatabaseSubscriptionStore {
 impl FromRow for StoredSubscription {
     fn from_row(row: &Row) -> laravel::Result<Self> {
         let encoding: Option<String> = row.try_get("content_encoding")?;
+        let mut invalid_reason = None;
+        let content_encoding = encoding.as_deref().and_then(|value| match value.parse() {
+            Ok(encoding) => Some(encoding),
+            Err(_) => {
+                invalid_reason = Some("Unsupported stored push content encoding".to_owned());
+                None
+            }
+        });
+        let auth_token = row.try_get::<Option<String>>("auth_token")?.and_then(|value| {
+            let value = Zeroizing::new(value);
+            let Some(ciphertext) = value.strip_prefix(ENCRYPTED_PREFIX) else {
+                // Imported PHP rows carry plaintext until the next registration.
+                return Some(value);
+            };
+            match laravel::crypt::decrypt_string(ciphertext) {
+                Ok(token) => Some(Zeroizing::new(token)),
+                Err(_) => {
+                    invalid_reason =
+                        Some("Stored push authentication secret could not be decrypted".to_owned());
+                    None
+                }
+            }
+        });
         Ok(Self {
             id: row.try_get("id")?,
+            generation: row.try_get("generation")?,
+            invalid_reason,
             subscribable_type: row.try_get("subscribable_type")?,
             subscribable_id: row.try_get("subscribable_id")?,
             endpoint: row.try_get("endpoint")?,
             public_key: row.try_get("public_key")?,
-            auth_token: row.try_get::<Option<String>>("auth_token")?.map(Zeroizing::new),
-            content_encoding: encoding.as_deref().map(str::parse).transpose()?,
+            auth_token,
+            content_encoding,
             created_at: row
                 .try_get::<Option<Timestamp>>("created_at")?
                 .map(|time| time.to_string()),
@@ -104,7 +131,11 @@ impl SubscriptionStore for DatabaseSubscriptionStore {
         content_encoding: Option<ContentEncoding>,
     ) -> StoreFuture<'a, StoredSubscription> {
         Box::pin(async move {
-            validate_endpoint(endpoint)?;
+            validate_registration(endpoint, public_key, auth_token, content_encoding)?;
+            let encrypted = auth_token
+                .map(laravel::crypt::encrypt_string)
+                .transpose()?
+                .map(|payload| format!("{ENCRYPTED_PREFIX}{payload}"));
             let connection = self.connection()?;
             let table = self.table(&connection);
             let query = table.clone().filter(col("endpoint").eq(endpoint));
@@ -117,22 +148,25 @@ impl SubscriptionStore for DatabaseSubscriptionStore {
                         query.update(values! { "updated_at": col("updated_at") }).await?;
                         let old = query
                             .clone()
-                            .select(["subscribable_type", "subscribable_id"])
+                            .select(["subscribable_type", "subscribable_id", "generation"])
                             .lock_for_update()
-                            .first::<(String, String)>()
+                            .first::<(String, String, i64)>()
                             .await?;
                         let now = laravel::now().timestamp();
                         let attributes = values! {
                             "public_key": public_key,
-                            "auth_token": auth_token,
+                            "auth_token": encrypted.as_deref(),
                             "content_encoding": content_encoding.map(ContentEncoding::as_str),
                             "updated_at": now,
                         };
-                        if old
-                            .as_ref()
-                            .is_some_and(|(old_kind, old_owner)| old_kind == kind && old_owner == owner)
+                        if let Some((old_kind, old_owner, generation)) = &old
+                            && old_kind == kind
+                            && old_owner == owner
                         {
-                            query.update(attributes).await?;
+                            super::next_generation(*generation)?;
+                            query
+                                .update(attributes.set("generation", col("generation") + 1_i64))
+                                .await?;
                         } else {
                             if old.is_some() {
                                 query.delete().await?;
@@ -143,7 +177,8 @@ impl SubscriptionStore for DatabaseSubscriptionStore {
                                         .set("endpoint", endpoint)
                                         .set("subscribable_type", kind)
                                         .set("subscribable_id", owner)
-                                        .set("created_at", now),
+                                        .set("created_at", now)
+                                        .set("generation", 1_i64),
                                 )
                                 .await?;
                         }
@@ -175,6 +210,24 @@ impl SubscriptionStore for DatabaseSubscriptionStore {
                 .delete()
                 .await?;
             Ok(deleted != 0)
+        })
+    }
+
+    fn delete_if_matches<'a>(&'a self, subscription: &'a StoredSubscription) -> StoreFuture<'a, bool> {
+        Box::pin(async move {
+            let mut query = owned_rows(
+                self.table(&self.connection()?),
+                &subscription.subscribable_type,
+                &subscription.subscribable_id,
+            )
+            .filter(col("endpoint").eq(subscription.endpoint.as_str()));
+            if let Some(id) = subscription.id {
+                query = query.filter(col("id").eq(id));
+            }
+            if let Some(generation) = subscription.generation {
+                query = query.filter(col("generation").eq(generation));
+            }
+            Ok(query.delete().await? > 0)
         })
     }
 

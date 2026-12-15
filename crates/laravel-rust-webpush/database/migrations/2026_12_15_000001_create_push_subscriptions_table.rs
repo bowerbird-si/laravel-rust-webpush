@@ -23,7 +23,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
                 endpoint.charset("ascii").collation("ascii_bin");
             }
             table.string("public_key").nullable();
-            table.string("auth_token").nullable();
+            table.text("auth_token").nullable();
+            table.big_integer("generation").default(1);
             table.string("content_encoding").nullable();
             table.timestamps();
         })

@@ -299,7 +299,10 @@ pub struct VapidClaims {
 /// Verify an RFC 8292 ES256 signature and decode its claims.
 ///
 /// This works with historical vectors. Callers enforcing a live audience and
-/// expiration must compare the returned claims with the expected origin and time.
+/// expiration must compare the returned claims with the expected origin and
+/// enforce both the current time and RFC 8292's 24-hour expiration window.
+/// The verifier validates claim syntax and the signature with a caller-provided
+/// P-256 key; callers must obtain that key from a trusted source.
 pub fn verify_vapid_jwt(jwt: &str, public_key_b64: &str) -> Result<VapidClaims, WebPushError> {
     #[derive(Deserialize)]
     struct Header {

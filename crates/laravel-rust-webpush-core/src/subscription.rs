@@ -111,6 +111,7 @@ impl Subscription {
 impl fmt::Debug for Subscription {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Subscription")
+            .field("endpoint", &crate::redact_endpoint(&self.endpoint))
             .field("auth_token", &self.auth_token.as_ref().map(|_| "[REDACTED]"))
             .field("content_encoding", &self.content_encoding)
             .finish_non_exhaustive()

@@ -46,9 +46,9 @@ Diagnose and fix common VAPID configuration, endpoint validation, encryption, st
 
 - **Symptom:** `WebPushChannel::check()` or `queue_notification()` rejects the notification before sending.
 - **Cause:** The serialized JSON payload exceeds `MAX_PAYLOAD_LENGTH` (`4078` bytes).
-- **Fix:** Trim large fields from `data` or fetch full details from your API when the user opens the notification.
+- **Fix:** Trim large fields from `data`. Use a 3,993-byte unpadded plaintext limit for `aes128gcm` when the push service accepts up to 4,096-byte HTTP bodies. [RFC 8291 §4](https://www.rfc-editor.org/rfc/rfc8291.html#section-4)
 
-### `WebPushError::MessageValidation`
+### `WebPushError::MissingTitle` or `WebPushError::MissingNavigate`
 
 - **Symptom:** `DeclarativeWebPushMessage::to_json()` or `WebPushChannel::check()` fails.
 - **Cause:** `title` or `navigate` is missing or contains only whitespace.
@@ -59,8 +59,18 @@ Diagnose and fix common VAPID configuration, endpoint validation, encryption, st
 ### Subscriptions disappear after a send
 
 - **Symptom:** Rows vanish from `push_subscriptions` after sending a notification.
-- **Cause:** The push service replied with HTTP `404` or `410`, indicating the subscription expired. `DefaultReportHandler` deletes expired subscriptions automatically before dispatching `NotificationFailed`.
+- **Cause:** The push service replied with HTTP `404` or `410`, indicating the subscription expired. `DefaultReportHandler` deletes the matching subscription revision before dispatching `NotificationFailed`.
 - **Fix:** This is expected Web Push lifecycle behaviour; re-subscribe the user on their next browser visit.
+
+### A queued notification reports a stale subscription
+
+- **Cause:** The subscription was removed, transferred, or renewed since the route was queued.
+- **Fix:** Resolve a fresh route when scheduling the next notification. Stale routes produce a failure report without a network request.
+
+### Database registration or route serialization fails
+
+- **Cause:** Laravel could not encrypt the token or endpoint with `APP_KEY`, or a custom table lacks the current schema.
+- **Fix:** Configure a valid application key and check that your table has the `generation` column and a nullable text `auth_token` column. When rotating the application key, configure `APP_PREVIOUS_KEYS` so old ciphertext can still be read.
 
 ### `testing::fake()` returns an error
 

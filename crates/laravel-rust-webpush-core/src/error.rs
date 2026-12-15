@@ -8,6 +8,9 @@ pub enum WebPushError {
     /// The subscription JSON has invalid fields or syntax.
     #[error("Invalid subscription JSON")]
     InvalidSubscription,
+    /// A persisted route no longer names the same subscription revision.
+    #[error("Push subscription changed or was removed before delivery")]
+    StaleSubscription,
     /// The requested content encoding is unsupported.
     #[error("Unsupported content encoding")]
     InvalidEncoding,
