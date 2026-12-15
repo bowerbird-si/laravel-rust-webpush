@@ -1,0 +1,13 @@
+{
+    "name": "bowerbird-si/laravel-rust-webpush-conformance",
+    "description": "The PHP oracle for laravel-rust-webpush's conformance fixtures.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "laravel-notification-channels/webpush": "13.0.1"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
