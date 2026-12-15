@@ -1,45 +1,75 @@
 # Migrating from PHP
 
-Map Laravel's PHP Web Push configuration, subscriptions, notification routes, and VAPID command to their Laravel for Rust equivalents.
+Map PHP's `laravel-notification-channels/webpush` and `minishlink/web-push` APIs, configuration keys, and edge cases to their Laravel for Rust equivalents.
+
+## API and configuration mapping
 
 | PHP | Rust |
 | --- | --- |
-| Register the WebPush service provider | Add `WebPushServiceProvider::new()` through `with_providers`. |
-| `config('webpush.vapid')` | `WebPushConfig` reads `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_PEM_FILE`. |
-| `table_name` and `database_connection` | Set `WEBPUSH_DB_TABLE` and `WEBPUSH_DB_CONNECTION`. The latter defaults to the application's database connection. |
-| `automatic_padding` and `client_options.timeout` | Set `WEBPUSH_AUTOMATIC_PADDING` and `WEBPUSH_TIMEOUT`. Padding defaults to 2820 bytes and the timeout to 30 seconds. |
-| `routeNotificationForWebPush()` | Implement `Receives<WebPushChannel>` and return `PushSubscriptions`. |
-| `toWebPush()` | Implement `ToChannel<WebPushChannel, User>` and return a standard or declarative `MessagePayload`. |
-| `HasPushSubscriptions` | Implement `Subscribable` and call the `HasPushSubscriptions` methods with a `SubscriptionStore`. |
-| `NotificationSent` and `NotificationFailed` | Register Laravel listeners for the adapter events. The default report handler deletes subscriptions on 404 and 410 before dispatching failures. |
-| `php artisan webpush:vapid` | Run `webpush:vapid` through the application's CLI. `--show` prints a key pair and `--force` skips overwrite confirmation. |
+| `WebPushServiceProvider` auto-discovery | `providers.add(WebPushServiceProvider::new())` in `Application::configure()` |
+| `config('webpush.vapid.*')` | `WebPushConfig` (`VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_PEM_FILE`) |
+| `config('webpush.table_name')` / `database_connection` | `WEBPUSH_DB_TABLE` (default `push_subscriptions`) and `WEBPUSH_DB_CONNECTION` |
+| `config('webpush.automatic_padding')` | `WEBPUSH_AUTOMATIC_PADDING` (`true` = 2820, `false` = 0, or `0..=4078`) |
+| `config('webpush.client_options.timeout')` | `WEBPUSH_TIMEOUT` (default `30` seconds) |
+| `config('webpush.model')` | Custom `SubscriptionStore` via `WebPushServiceProvider::new().with_store(...)` |
+| `routeNotificationForWebPush()` | Implement `Receives<WebPushChannel>` returning `Option<PushSubscriptions>` |
+| `toWebPush($notifiable, $notification)` | Implement `ToChannel<WebPushChannel, User>` returning `MessagePayload` |
+| `WebPushMessage` / `DeclarativeWebPushMessage` | `WebPushMessage` / `DeclarativeWebPushMessage` wrapped in `MessagePayload` |
+| `HasPushSubscriptions` trait | Implement `Subscribable` and call `HasPushSubscriptions` methods with a `SubscriptionStore` |
+| `PushSubscription::findByEndpoint()` | `SubscriptionStore::find_by_endpoint()` |
+| `NotificationSent` / `NotificationFailed` | Laravel event listeners on `NotificationSent` and `NotificationFailed` |
+| `ReportHandlerInterface` | `ReportHandler` trait via `WebPushServiceProvider::new().with_report_handler(...)` |
+| `php artisan webpush:vapid [--show] [--force]` | `webpush:vapid [--show] [--force]` registered by `WebPushServiceProvider` |
+| `Minishlink\WebPush\WebPush` | `laravel_rust_webpush_core::WebPushClient` |
+| `Minishlink\WebPush\VAPID::createVapidKeys()` | `generate_vapid_keys()` |
+| `Minishlink\WebPush\Encryption::encrypt()` | `laravel_rust_webpush_core::encrypt()` |
 
-PHP builds a message in `toWebPush()`.
+## Before and after
+
+PHP builds a message in `toWebPush()`:
 
 ```php
-return (new WebPushMessage())->title('Order ready')->body('Pickup is available.');
+use NotificationChannels\WebPush\WebPushMessage;
+
+public function toWebPush(object $notifiable, object $notification): WebPushMessage
+{
+    return (new WebPushMessage())
+        ->title('Order ready')
+        ->body('Pickup is available.')
+        ->action('View', 'view_order')
+        ->options(['TTL' => 3600]);
+}
 ```
 
-Return the equivalent payload from `ToChannel::message()` in Rust.
+Rust returns `MessagePayload` from `ToChannel<WebPushChannel, User>`:
 
 ```rust
-use laravel_rust_webpush::{MessagePayload, WebPushMessage};
+use laravel_rust_webpush::{MessagePayload, SendOptions, WebPushMessage};
 
 let message = MessagePayload::Standard(
-    WebPushMessage::new().title("Order ready").body("Pickup is available."),
+    WebPushMessage::new()
+        .title("Order ready")
+        .body("Pickup is available.")
+        .action("View", "view_order")
+        .options(SendOptions::new().ttl(3600)),
 );
 ```
 
-## Configuration and migrations
+## Deliberate differences from PHP
 
-The provider discovers the typed configuration and registers its embedded migration with Laravel. Run the application's `migrate` command for the default `push_subscriptions` table. For a custom table, call `without_migrations()` and register your own schema. For a named connection, run `migrate --database=<connection>` against that connection. Select the `postgres`, `mysql`, or `sqlite` Cargo feature for your database. The default feature enables PostgreSQL. With database features disabled, the provider uses an in-memory store unless you supply one with `with_store`.
+Every `diverged` row in [`parity.toml`](../parity.toml) is listed here:
 
-Set `VAPID_SUBJECT` or use an HTTPS `APP_URL` as its fallback. The provider requires valid credentials in production and permits missing credentials in development so you can generate your first key pair. A `VAPID_PEM_FILE` beginning with `storage` resolves relative to the application base path. Use the application's dotenv file or a secret manager for private credentials.
+1. **Strict endpoint validation and SSRF protection (`delivery.endpoint_validation`):**
+   PHP passes endpoints through `parse_url()` without checking schemes or resolved IP addresses. Rust enforces `EndpointPolicy::strict()` by default: only `https://` endpoints are accepted, credentials and fragments are rejected, URLs over 1024 ASCII bytes are rejected, private/loopback/link-local/multicast/special-purpose IPs are blocked both as literal hosts and in DNS answers, redirects are disabled, and only HTTP 2xx responses count as success. Use `EndpointPolicy::allow_insecure_for_testing()` only with local test servers.
+2. **No PHP runtime extension checks (`utils.requirements`):**
+   `Minishlink\WebPush\Utils::checkRequirement*()` checks `ext-curl`, `ext-mbstring`, and `ext-openssl` at runtime. Rust links audited RustCrypto crates and its HTTP transport at compile time, so no runtime extension probe is needed.
+3. **Typed configuration and embedded migrations (`provider.publish_assets`):**
+   Instead of `php artisan vendor:publish`, `WebPushServiceProvider` discovers `WebPushConfig` from environment variables and registers bundled migrations directly. Call `WebPushServiceProvider::new().without_migrations()` to use a custom schema.
 
-## Differences in the core crate
+## Migration traps to watch for
 
-The default endpoint policy requires HTTPS and blocks local and special-purpose IP addresses
-in URL hosts and DNS answers. The built-in HTTP transport disables redirects and
-reports success only for 2xx responses.
-
-Cargo builds the core's cryptography and HTTP dependencies. Applications skip PHP's extension checks.
+- **Falsy filtering on messages:** Matching PHP's `array_filter(get_object_vars($this))`, `WebPushMessage` omits `false`, empty strings, and empty arrays from serialized JSON. On `DeclarativeWebPushMessage`, top-level `mutable(false)` is preserved while falsy fields inside `notification` (such as `silent(false)` or `timestamp(0)`) are omitted.
+- **Content encoding defaults:** Just like PHP, `Subscription::from_json` / `Subscription::new` defaults a keyed subscription with no explicit encoding to `aesgcm`, while `WebPushChannel` defaults a stored subscription whose `content_encoding` column is `NULL` to `aes128gcm`.
+- **Strict VAPID subjects:** Rust enforces RFC 8292 `mailto:` or `https:` subjects and rejects `http:` subjects and keypair mismatches during `VapidConfig` validation.
+- **Legacy `aesgcm` padding overflow:** When `payload.len() > max_length_to_pad` under `aesgcm`, Rust clamps padding to `0` bytes instead of wrapping an unsigned 16-bit integer.
+- **Database driver features:** `laravel-rust-webpush` defaults to `postgres`. For SQLite or MySQL, set `default-features = false` and enable `sqlite` or `mysql`.
