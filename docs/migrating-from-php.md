@@ -75,6 +75,7 @@ fn order_ready() -> MessagePayload {
 - `channel.report_handler` — Expiry cleanup on HTTP 404 or 410 deletes only the revision used for the send. Renewals and ownership transfers survive delayed responses.
 - `storage.subscriptions` — Registration validates endpoints and supplied keys before any write. New SQL writes encrypt auth tokens with `APP_KEY`. Re-saving imported plaintext subscriptions encrypts them. Corrupt rows fail delivery individually.
 - `storage.migrations` — The bundled migration creates a unique 1,024-character endpoint, binary collations on MySQL and MariaDB, a `generation` column, and a text `auth_token` column. Existing PHP tables need an application migration in place of PHP’s separate 500-to-1,024 upgrade.
+- `command.vapid_generate` — Updates `.env` atomically with Unix mode `0600`, preserves unrelated multiline dotenv entries, and exits with status `1` when overwrite confirmation is declined.
 - `provider.publish_assets` — Laravel for Rust discovers typed configuration and registers embedded migrations. Use `without_migrations()` for an application-managed schema.
 
 ## Migration traps to watch for

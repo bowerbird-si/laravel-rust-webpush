@@ -54,30 +54,71 @@ impl DatabaseSubscriptionStore {
 
 impl FromRow for StoredSubscription {
     fn from_row(row: &Row) -> laravel::Result<Self> {
-        let encoding: Option<String> = row.try_get("content_encoding")?;
         let mut invalid_reason = None;
+        let encoding = match row.try_get::<Option<String>>("content_encoding") {
+            Ok(value) => value,
+            Err(_) => {
+                invalid_reason = Some("Stored push content encoding could not be decoded".to_owned());
+                None
+            }
+        };
         let content_encoding = encoding.as_deref().and_then(|value| match value.parse() {
             Ok(encoding) => Some(encoding),
             Err(_) => {
-                invalid_reason = Some("Unsupported stored push content encoding".to_owned());
+                invalid_reason.get_or_insert_with(|| "Unsupported stored push content encoding".to_owned());
                 None
             }
         });
-        let auth_token = row.try_get::<Option<String>>("auth_token")?.and_then(|value| {
-            let value = Zeroizing::new(value);
-            let Some(ciphertext) = value.strip_prefix(ENCRYPTED_PREFIX) else {
-                // Imported PHP rows carry plaintext until the next registration.
-                return Some(value);
-            };
-            match laravel::crypt::decrypt_string(ciphertext) {
-                Ok(token) => Some(Zeroizing::new(token)),
-                Err(_) => {
-                    invalid_reason =
-                        Some("Stored push authentication secret could not be decrypted".to_owned());
-                    None
-                }
+        let public_key = match row.try_get::<Option<String>>("public_key") {
+            Ok(value) => value,
+            Err(_) => {
+                invalid_reason
+                    .get_or_insert_with(|| "Stored push public key could not be decoded".to_owned());
+                None
             }
-        });
+        };
+        let auth_token = match row.try_get::<Option<String>>("auth_token") {
+            Ok(value) => value.and_then(|value| {
+                let value = Zeroizing::new(value);
+                let Some(ciphertext) = value.strip_prefix(ENCRYPTED_PREFIX) else {
+                    // Imported PHP rows carry plaintext until the next registration.
+                    return Some(value);
+                };
+                match laravel::crypt::decrypt_string(ciphertext) {
+                    Ok(token) => Some(Zeroizing::new(token)),
+                    Err(_) => {
+                        invalid_reason.get_or_insert_with(|| {
+                            "Stored push authentication secret could not be decrypted".to_owned()
+                        });
+                        None
+                    }
+                }
+            }),
+            Err(_) => {
+                invalid_reason.get_or_insert_with(|| {
+                    "Stored push authentication secret could not be decoded".to_owned()
+                });
+                None
+            }
+        };
+        let created_at = match row.try_get::<Option<Timestamp>>("created_at") {
+            Ok(value) => value.map(|time| time.to_string()),
+            Err(_) => {
+                invalid_reason.get_or_insert_with(|| {
+                    "Stored push subscription timestamp could not be decoded".to_owned()
+                });
+                None
+            }
+        };
+        let updated_at = match row.try_get::<Option<Timestamp>>("updated_at") {
+            Ok(value) => value.map(|time| time.to_string()),
+            Err(_) => {
+                invalid_reason.get_or_insert_with(|| {
+                    "Stored push subscription timestamp could not be decoded".to_owned()
+                });
+                None
+            }
+        };
         Ok(Self {
             id: row.try_get("id")?,
             generation: row.try_get("generation")?,
@@ -85,15 +126,11 @@ impl FromRow for StoredSubscription {
             subscribable_type: row.try_get("subscribable_type")?,
             subscribable_id: row.try_get("subscribable_id")?,
             endpoint: row.try_get("endpoint")?,
-            public_key: row.try_get("public_key")?,
+            public_key,
             auth_token,
             content_encoding,
-            created_at: row
-                .try_get::<Option<Timestamp>>("created_at")?
-                .map(|time| time.to_string()),
-            updated_at: row
-                .try_get::<Option<Timestamp>>("updated_at")?
-                .map(|time| time.to_string()),
+            created_at,
+            updated_at,
         })
     }
 }
@@ -215,19 +252,20 @@ impl SubscriptionStore for DatabaseSubscriptionStore {
 
     fn delete_if_matches<'a>(&'a self, subscription: &'a StoredSubscription) -> StoreFuture<'a, bool> {
         Box::pin(async move {
-            let mut query = owned_rows(
+            let (Some(id), Some(generation)) = (subscription.id, subscription.generation) else {
+                return Ok(false);
+            };
+            let deleted = owned_rows(
                 self.table(&self.connection()?),
                 &subscription.subscribable_type,
                 &subscription.subscribable_id,
             )
-            .filter(col("endpoint").eq(subscription.endpoint.as_str()));
-            if let Some(id) = subscription.id {
-                query = query.filter(col("id").eq(id));
-            }
-            if let Some(generation) = subscription.generation {
-                query = query.filter(col("generation").eq(generation));
-            }
-            Ok(query.delete().await? > 0)
+            .filter(col("endpoint").eq(subscription.endpoint.as_str()))
+            .filter(col("id").eq(id))
+            .filter(col("generation").eq(generation))
+            .delete()
+            .await?;
+            Ok(deleted > 0)
         })
     }
 

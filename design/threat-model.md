@@ -23,7 +23,7 @@ This package encrypts and delivers Web Push notifications (RFC 8030, RFC 8291, R
 ## Controls and invariants
 
 ### 1. Cryptography (RFC 8291 / RFC 8292)
-- All cryptographic primitives come from well-maintained RustCrypto crates (`p256`, `aes-gcm`, `hkdf`, `sha2`, `hmac`). Zero hand-rolled primitives and `#![forbid(unsafe_code)]`.
+- All cryptographic primitives come from RustCrypto crates (`p256`, `aes-gcm`, `hkdf`, `sha2`, `hmac`). Zero hand-rolled primitives and `#![forbid(unsafe_code)]`.
 - Ephemeral P-256 ECDH keypairs and 16-byte salts are generated from OS CSPRNG (`getrandom`) per encrypted message; deterministic salt/key injection is restricted to explicit test hooks (`#[cfg(test)]` or `test-hooks` feature / explicit deterministic helper).
 - Browser `p256dh` keys are validated as strict 65-byte uncompressed SEC1 points (`0x04 || x || y`) on NIST P-256 via `p256::PublicKey::from_sec1_bytes` (rejecting off-curve points, identity point, and compressed points).
 - Browser `auth_token` must decode to 16 bytes for RFC 8291 encryption or 1 to 64 bytes for legacy `aesgcm`. Base64 inputs longer than 512 bytes are rejected before decoding.

@@ -1,12 +1,13 @@
 //! An application-scoped substitute for mocking PHP's WebPush client.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
+    fmt,
     sync::{Arc, Mutex},
 };
 
 use laravel::config::app::Environment;
-use laravel_rust_webpush_core::{HttpResponse, TransportError};
+use laravel_rust_webpush_core::{HttpResponse, TransportError, redact_endpoint};
 
 use crate::{MessagePayload, StoredSubscription, WebPush};
 
@@ -37,10 +38,24 @@ pub struct SentPush {
     pub status_code: u16,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Record {
     statuses: HashMap<String, u16>,
     sent: Vec<SentPush>,
+}
+
+impl fmt::Debug for Record {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let statuses: BTreeMap<_, _> = self
+            .statuses
+            .iter()
+            .map(|(endpoint, status)| (redact_endpoint(endpoint), *status))
+            .collect();
+        f.debug_struct("Record")
+            .field("statuses", &statuses)
+            .field("sent", &self.sent)
+            .finish()
+    }
 }
 
 /// A fake transport for PHP-style WebPush delivery tests. It exercises report

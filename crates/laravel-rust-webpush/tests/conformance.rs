@@ -559,7 +559,9 @@ async fn secrets_are_redacted() -> laravel::Result<()> {
         .into(),
         body: Vec::new(),
     };
-    let shown = format!("{config:?} {subscription:?} {sent:?} {failed:?} {request:?}");
+    let fake = testing::WebPushFake::default();
+    fake.respond_with(&subscription.endpoint, 201);
+    let shown = format!("{config:?} {subscription:?} {sent:?} {failed:?} {request:?} {fake:?}");
     let report_json = serde_json::to_value(&sent.report)?;
     assert_eq!(
         report_json["endpoint"],
@@ -867,15 +869,18 @@ async fn invalid_subscriptions_are_isolated_by_live_and_fake_delivery() -> larav
 async fn invalid_registration_preserves_existing_row(store: &dyn SubscriptionStore) -> laravel::Result<()> {
     let endpoint = "https://push.example.com/existing";
     let original = register(store, endpoint, "1").await?;
+    let (valid_key, valid_token) = browser_keys();
     let oversized_legacy_token = "A".repeat(88);
     for (url, key, token, encoding) in [
         ("http://push.example.com/cleartext", None, None, None),
         (endpoint, Some("bad-key"), None, None),
         (endpoint, None, Some("not a token"), None),
         (endpoint, None, Some("AA"), None),
+        (endpoint, Some(valid_key.as_str()), None, None),
+        (endpoint, None, Some(valid_token.as_str()), None),
         (
             endpoint,
-            None,
+            Some(valid_key.as_str()),
             Some(oversized_legacy_token.as_str()),
             Some(ContentEncoding::AesGcm),
         ),
@@ -921,6 +926,7 @@ async fn sqlite_validates_encrypts_and_isolates_bad_rows() -> laravel::Result<()
                 "https://push.example.com/encrypted",
                 "https://push.example.com/unknown-encoding",
                 "https://push.example.com/tampered",
+                "https://push.example.com/bad-timestamp",
                 "https://push.example.com/legacy",
             ];
             for endpoint in endpoints {
@@ -936,10 +942,15 @@ async fn sqlite_validates_encrypts_and_isolates_bad_rows() -> laravel::Result<()
                 .0;
             assert!(encrypted.starts_with("enc:v1:"));
             assert!(!encrypted.contains(&token));
-            assert_eq!(
-                store.find_by_endpoint(endpoints[0]).await?.unwrap().auth_token(),
-                Some(token.as_str())
-            );
+            let active = store.find_by_endpoint(endpoints[0]).await?.unwrap();
+            assert_eq!(active.auth_token(), Some(token.as_str()));
+            let mut missing_id = active.clone();
+            missing_id.id = None;
+            assert!(!store.delete_if_matches(&missing_id).await?);
+            let mut missing_gen = active.clone();
+            missing_gen.generation = None;
+            assert!(!store.delete_if_matches(&missing_gen).await?);
+            assert!(store.find_by_endpoint(endpoints[0]).await?.is_some());
             table
                 .clone()
                 .filter(col("endpoint").eq(endpoints[1]))
@@ -953,6 +964,11 @@ async fn sqlite_validates_encrypts_and_isolates_bad_rows() -> laravel::Result<()
             table
                 .clone()
                 .filter(col("endpoint").eq(endpoints[3]))
+                .update(values! { "created_at": "not-a-timestamp" })
+                .await?;
+            table
+                .clone()
+                .filter(col("endpoint").eq(endpoints[4]))
                 .update(values! { "auth_token": token.as_str() })
                 .await?;
             let duplicate = table
@@ -964,11 +980,12 @@ async fn sqlite_validates_encrypts_and_isolates_bad_rows() -> laravel::Result<()
             assert!(db::is_unique_violation(&duplicate));
 
             let rows = store.for_subscribable("users", "3").await?;
-            assert_eq!(rows.len(), 4);
+            assert_eq!(rows.len(), 5);
             assert!(rows[1].invalid_reason.is_some());
             assert!(rows[2].invalid_reason.is_some());
             assert!(rows[2].auth_token().is_none());
-            assert_eq!(rows[3].auth_token(), Some(token.as_str()));
+            assert!(rows[3].invalid_reason.is_some());
+            assert_eq!(rows[4].auth_token(), Some(token.as_str()));
             let transport = CaptureTransport::default();
             let service = WebPush::from_config(&WebPushConfig::default(), None, None, store.clone())?
                 .with_transport(transport.clone());
@@ -978,7 +995,7 @@ async fn sqlite_validates_encrypts_and_isolates_bad_rows() -> laravel::Result<()
                     .iter()
                     .map(MessageSentReport::is_success)
                     .collect::<Vec<_>>(),
-                [true, false, false, true]
+                [true, false, false, false, true]
             );
             assert_eq!(
                 reports
@@ -988,11 +1005,22 @@ async fn sqlite_validates_encrypts_and_isolates_bad_rows() -> laravel::Result<()
                 endpoints
             );
             assert_eq!(transport.0.lock().unwrap().len(), 2);
-            assert_eq!(events.dispatched::<NotificationFailed>().len(), 2);
-            let refreshed = register(store.as_ref(), endpoints[3], "3").await?;
-            assert_eq!(refreshed.id, rows[3].id);
+            assert_eq!(events.dispatched::<NotificationFailed>().len(), 3);
+            let fake = testing::fake().await?;
+            let fake_service = laravel::resolve::<WebPush>().await?;
+            let fake_reports = fake_service.send_to_subscriptions(&rows, &standard()).await?;
+            assert_eq!(
+                fake_reports
+                    .iter()
+                    .map(MessageSentReport::is_success)
+                    .collect::<Vec<_>>(),
+                [true, false, false, false, true]
+            );
+            fake.assert_sent_times(2);
+            let refreshed = register(store.as_ref(), endpoints[4], "3").await?;
+            assert_eq!(refreshed.id, rows[4].id);
             let migrated = table
-                .filter(col("endpoint").eq(endpoints[3]))
+                .filter(col("endpoint").eq(endpoints[4]))
                 .select(["auth_token"])
                 .first::<(String,)>()
                 .await?

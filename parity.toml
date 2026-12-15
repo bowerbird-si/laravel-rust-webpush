@@ -400,8 +400,9 @@ tests = [
 [[ability]]
 id = "command.vapid_generate"
 upstream = "php artisan webpush:vapid (--show, --force) generating P-256 VAPID keys and writing .env"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Updates .env atomically with Unix mode 0600, preserves unrelated multiline dotenv entries, and returns exit code 1 when overwrite confirmation is declined."
 tests = [
   "crates/laravel-rust-webpush/tests/conformance.rs::vapid_console_show_write_confirm_and_force",
   "conformance/fixtures/vapid.json#vapid-create-keys-invariants",

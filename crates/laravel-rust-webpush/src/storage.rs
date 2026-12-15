@@ -201,6 +201,14 @@ fn validate_registration(
     auth_token: Option<&str>,
     encoding: Option<ContentEncoding>,
 ) -> laravel::Result<()> {
+    if public_key.is_some() != auth_token.is_some() {
+        return Err(if public_key.is_none() {
+            WebPushError::InvalidPublicKey
+        } else {
+            WebPushError::InvalidAuthToken
+        }
+        .into());
+    }
     Subscription::new(
         endpoint,
         public_key.map(str::to_owned),
