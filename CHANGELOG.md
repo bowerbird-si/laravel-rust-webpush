@@ -6,9 +6,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
+Requires `laravel-rust` 0.3 (or use `laravel-rust-webpush-core` without a framework).
+
 ### Added
 
-- Add standalone RFC 8291 and legacy Web Push encryption, RFC 8292 VAPID signing, and batched delivery.
-- Add the Laravel Web Push channel, standard and declarative messages, delivery events, an offline fake, and the `webpush:vapid` command.
-- Add validated subscription storage with encrypted SQL authentication tokens, generation-checked queue routes, and atomic expiry cleanup.
-- Isolate invalid subscriptions in delivery batches and redact capability URLs and credentials in public diagnostics.
+- Standalone RFC 8291 (`aes128gcm`) and legacy (`aesgcm`) payload encryption, RFC 8292 VAPID ES256 signing, and RFC 8030 batched and pooled delivery in `laravel-rust-webpush-core`.
+- Strict HTTPS endpoint validation, SSRF-filtering DNS resolution, disabled redirects, and 2xx-only delivery classification.
+- Laravel for Rust 0.3 adapter (`laravel-rust-webpush`) with `WebPushChannel`, `WebPushMessage`, `DeclarativeWebPushMessage`, `WebPushServiceProvider`, `NotificationSent`/`NotificationFailed` events, `testing::fake()`, and the `webpush:vapid` command.
+- Polymorphic subscription storage with encrypted SQL authentication tokens (`laravel::crypt`), generation-checked queued routes, atomic revision-conditional expiry cleanup on HTTP 404/410, and per-subscription batch fault isolation.
+- 77 PHP conformance fixtures (`laravel-notification-channels/webpush` 13.0.1 and `minishlink/web-push` v11.0.1), RFC 8291/8292 test vectors, and three seeded libFuzzer targets.

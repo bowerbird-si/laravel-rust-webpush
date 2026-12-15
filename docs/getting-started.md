@@ -15,7 +15,7 @@ Add the crate to your `Cargo.toml`. By default, `laravel-rust-webpush` enables t
 ```toml
 [dependencies]
 laravel-rust = { version = "0.3", default-features = false }
-laravel-rust-webpush = { git = "https://github.com/bowerbird-si/laravel-rust-webpush" }
+laravel-rust-webpush = "0.1"
 ```
 
 To use SQLite or MySQL instead of PostgreSQL, disable default features and select your driver:
