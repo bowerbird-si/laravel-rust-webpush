@@ -1,6 +1,6 @@
 tagline = "Rust port of laravel-notification-channels/webpush: Web Push encryption, VAPID auth, and Laravel channel"
 lead = "Send encrypted Web Push notifications from Laravel for Rust or standalone Rust applications. The core crate implements RFC 8291 aes128gcm and legacy aesgcm payload encryption, RFC 8292 VAPID ES256 signing, and RFC 8030 delivery with SSRF protection. The Laravel adapter adds WebPushChannel, polymorphic subscription storage, bundled migrations, expiry cleanup on 404 and 410 responses, and the webpush:vapid command."
-install = "laravel-rust-webpush = \"0.1\""
+install = "laravel-rust-webpush = \"0.3\""
 
 [[feature]]
 title = "RFC 8291 and legacy aesgcm encryption"

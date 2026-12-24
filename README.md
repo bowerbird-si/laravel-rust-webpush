@@ -1,7 +1,7 @@
 # laravel-rust-webpush
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-webpush/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-webpush/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-webpush?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-webpush) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-webpush?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-webpush) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2077%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-webpush/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-webpush/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-webpush?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-webpush) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-webpush?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-webpush) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2077%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Rust port of [`laravel-notification-channels/webpush`](https://github.com/laravel-notification-channels/webpush) and [`minishlink/web-push`](https://github.com/web-push-libs/web-push-php): Web Push encryption (RFC 8291), VAPID authentication (RFC 8292), HTTP delivery (RFC 8030), and Laravel notification channel.
@@ -13,8 +13,8 @@ that PHP itself generates.
 
 ```toml
 [dependencies]
-laravel-rust = { version = "0.4", default-features = false }
-laravel-rust-webpush = "0.2"
+laravel-rust = { version = "0.5", default-features = false }
+laravel-rust-webpush = "0.3"
 ```
 
 ```rust
@@ -90,7 +90,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-webpush/blob/main/d
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-webpush` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
+| `laravel-rust-webpush` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
 | `laravel-rust-webpush-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 

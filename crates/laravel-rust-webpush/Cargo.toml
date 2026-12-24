@@ -26,7 +26,7 @@ sqlite = ["laravel-rust/database", "laravel-rust/database-sqlite"]
 [dependencies]
 dotenvy = "0.15"
 laravel-rust = { workspace = true }
-laravel-rust-webpush-core = { path = "../laravel-rust-webpush-core", version = "0.2.0" }
+laravel-rust-webpush-core = { path = "../laravel-rust-webpush-core", version = "0.3.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

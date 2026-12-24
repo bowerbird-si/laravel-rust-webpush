@@ -5,7 +5,7 @@ Install `laravel-rust-webpush`, generate a VAPID key pair, run the subscription 
 ## Prerequisites
 
 - Rust 1.99 or newer (edition 2024).
-- A Laravel for Rust 0.4 application (or use `laravel-rust-webpush-core` without a framework).
+- A Laravel for Rust 0.5 application (or use `laravel-rust-webpush-core` without a framework).
 - A PostgreSQL, MySQL, or SQLite database if you use the bundled subscription store.
 
 ## Install
@@ -14,16 +14,16 @@ Add the crate to your `Cargo.toml`. By default, `laravel-rust-webpush` enables t
 
 ```toml
 [dependencies]
-laravel-rust = { version = "0.4", default-features = false }
-laravel-rust-webpush = "0.2"
+laravel-rust = { version = "0.5", default-features = false }
+laravel-rust-webpush = "0.3"
 ```
 
 To use SQLite or MySQL instead of PostgreSQL, disable default features and select your driver:
 
 ```toml
 [dependencies]
-laravel-rust = { version = "0.4", default-features = false }
-laravel-rust-webpush = { git = "https://github.com/bowerbird-si/laravel-rust-webpush", default-features = false, features = ["sqlite"] }
+laravel-rust = { version = "0.5", default-features = false }
+laravel-rust-webpush = { version = "0.3", default-features = false, features = ["sqlite"] }
 ```
 
 If you only need RFC 8030, RFC 8291, and RFC 8292 primitives without Laravel, depend on `laravel-rust-webpush-core` directly.
